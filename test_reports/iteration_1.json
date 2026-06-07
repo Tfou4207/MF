@@ -1,0 +1,40 @@
+{
+  "summary": "Comprehensive testing of Monflix MVP (FastAPI + React + MongoDB). Backend: 27/27 pytest cases passing (health, auth, TMDB proxy, catalog CRUD, watchlist, requests, admin). Frontend: All key flows verified — home with hero+sections, navbar navigation, admin login + dashboard, TMDB autocomplete, detail page, watch page, watchlist, logout, register page rendering. Only issue: Cloudflare Turnstile widget on /register returns error 110200 (Domain not allowed for this sitekey) — likely a Cloudflare dashboard config issue (preview domain not whitelisted), not a code bug.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/catalog/{id}", "issue": "Returned doc reflects pre-increment views (find_one happens before update_one $inc). Next call shows the increment. Cosmetic — not a functional bug but counter-intuitive. Consider $inc-then-return-updated or post-increment in returned dict."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Register / Turnstile", "issue": "Cloudflare Turnstile widget loads container but errors with code 110200 ('Domain not allowed for this sitekey'). The site key 0x4AAAAAADgaIG1ep-q7ej6q is not whitelisted for domain site-operationnel-2.preview.emergentagent.com in the Cloudflare dashboard. Submit button correctly stays disabled. Backend Turnstile rejection (empty/fake tokens) works correctly (400 'Captcha invalide').", "affected_selectors": ["[data-testid=turnstile-container]", "[data-testid=register-submit-btn]"]}
+    ],
+    "design_issues": [
+      {"screen": "Animés page", "issues": ["Shows catalog-empty state correctly because seeded TMDB data has no media_type=anime entries. Not a bug, but consider seeding a few anime tags or hide menu when empty."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_monflix_api.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Add preview domain (site-operationnel-2.preview.emergentagent.com and *.preview.emergentagent.com) to allowed hostnames on the Cloudflare Turnstile site-key configuration. Without this, registration cannot complete on the preview environment.",
+    "Optional: improve /api/catalog/{id} to return post-increment view count (or omit views from response) so it reflects the +1 immediately.",
+    "Optional: seed at least a few anime items, or include a tooltip on the empty Animés section."
+  ],
+  "critical_code_review_comments": [
+    "server.py uses CORS allow_credentials=False but auth cookies are set with samesite='none'+secure — cookies will not be sent cross-origin from the React app. Bearer-token-in-localStorage flow is used in practice (which works), but cookie-based auth is effectively dead code. Either set credentials=True with explicit origin, or remove the cookie set/clear logic.",
+    "No rate limiting / brute force protection on /api/auth/login — playbook recommends 5-fails lockout. Not implemented.",
+    "Catalog view increment uses find_one then update_one — could race; consider find_one_and_update with $inc and return_document=AFTER atomically.",
+    "@app.on_event('startup'/'shutdown') is deprecated in FastAPI 0.110+. Use lifespan context manager instead.",
+    "Seed task creates demo_v1_seeded flag only AFTER insert_many; if insert fails, flag is still set (no — actually only on success). OK.",
+    "MediaIn.model_dump(exclude_none=True) on update preserves nones for explicit clearing of fields — good. But the schema requires media_type on update which means partial updates always need media_type to be re-sent."
+  ],
+  "updated_files": ["/app/backend/tests/test_monflix_api.py"],
+  "success_rate": {"backend": "100% (27/27)", "frontend": "~95% (all flows verified; Turnstile widget renders but fails due to external Cloudflare config)"},
+  "test_credentials": "admin@monflix.com / MonflixAdmin2026! — verified working via /api/auth/login and /api/auth/me",
+  "seed_data_creation": "Backend auto-seeds 30 TMDB items on first startup (verified: 30 items in /api/admin/stats, including 12 films, 18 séries, 0 animés). Admin user auto-seeded. Test created and deleted ephemeral TEST_* media via the admin endpoint — all cleaned up.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend test file at /app/backend/tests/test_monflix_api.py covers 27 cases across 7 classes (TestHealth, TestAuth, TestTMDB, TestCatalog, TestWatchlist, TestRequests, TestAdmin). Run: `python -m pytest /app/backend/tests/test_monflix_api.py -v`. All currently pass. Frontend selectors confirmed: cards use data-testid='card-{id}', grid uses 'catalog-grid' (NOT 'cards-grid' as request mentioned). Hero uses 'hero-carousel'. Login: 'login-email-input' / 'login-password-input' / 'login-submit-btn'. Watch page: 'watch-page' + 'no-video-banner'. Turnstile widget Cloudflare error 110200 is environmental, not code.",
+  "rca of the issue": "Turnstile error 110200: This Cloudflare error code means the Turnstile site-key was created with a hostname allowlist that does NOT include the preview domain. To fix, in Cloudflare dashboard > Turnstile > the site for key 0x4AAAAAADgaIG1ep-q7ej6q, add 'site-operationnel-2.preview.emergentagent.com' (or wildcard '*.preview.emergentagent.com') to allowed hostnames. The backend secret-key verification path is correctly implemented and works (verified by tests rejecting empty/fake tokens with 400 'Captcha invalide')."
+}

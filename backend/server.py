@@ -1,89 +1,619 @@
-from fastapi import FastAPI, APIRouter
+"""
+Monflix Backend — FastAPI + MongoDB
+React + Python + MongoDB streaming platform
+"""
 from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+import os
+import logging
+import asyncio
+from datetime import datetime, timezone, timedelta
+from typing import List, Optional, Annotated
 
-# Create the main app without a prefix
-app = FastAPI()
+import bcrypt
+import jwt
+import httpx
+from bson import ObjectId
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, Response, Query, status
+from fastapi.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
+# ────────────────────────────────────────────────────────────────────
+# Config & DB
+# ────────────────────────────────────────────────────────────────────
+MONGO_URL = os.environ['MONGO_URL']
+DB_NAME = os.environ['DB_NAME']
+JWT_SECRET = os.environ['JWT_SECRET']
+JWT_ALGO = "HS256"
+TMDB_API_KEY = os.environ['TMDB_API_KEY']
+TURNSTILE_SECRET = os.environ['TURNSTILE_SECRET_KEY']
+ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', 'admin@monflix.com')
+ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD', 'MonflixAdmin2026!')
 
+client = AsyncIOMotorClient(MONGO_URL)
+db = client[DB_NAME]
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger("monflix")
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+# ────────────────────────────────────────────────────────────────────
+# Helpers
+# ────────────────────────────────────────────────────────────────────
+def hash_password(pw: str) -> str:
+    return bcrypt.hashpw(pw.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
+def verify_password(pw: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(pw.encode("utf-8"), hashed.encode("utf-8"))
+    except Exception:
+        return False
+
+def create_access_token(user_id: str, email: str) -> str:
+    payload = {
+        "sub": user_id, "email": email, "type": "access",
+        "exp": datetime.now(timezone.utc) + timedelta(hours=12)
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+def create_refresh_token(user_id: str) -> str:
+    payload = {
+        "sub": user_id, "type": "refresh",
+        "exp": datetime.now(timezone.utc) + timedelta(days=30)
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGO)
+
+def user_to_dict(u: dict) -> dict:
+    return {
+        "id": str(u["_id"]),
+        "email": u["email"],
+        "username": u.get("username", ""),
+        "is_admin": bool(u.get("is_admin", False)),
+        "avatar": u.get("avatar"),
+        "created_at": u.get("created_at").isoformat() if u.get("created_at") else None,
+    }
+
+# ────────────────────────────────────────────────────────────────────
+# Turnstile verification
+# ────────────────────────────────────────────────────────────────────
+TURNSTILE_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+
+async def verify_turnstile(token: str, remote_ip: Optional[str] = None) -> bool:
+    if not token:
+        return False
+    data = {"secret": TURNSTILE_SECRET, "response": token}
+    if remote_ip:
+        data["remoteip"] = remote_ip
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0)) as c:
+            r = await c.post(TURNSTILE_URL, data=data)
+            r.raise_for_status()
+            j = r.json()
+            if not j.get("success"):
+                logger.warning(f"Turnstile rejected: {j.get('error-codes')}")
+            return bool(j.get("success"))
+    except Exception as e:
+        logger.error(f"Turnstile verify error: {e}")
+        return False
+
+# ────────────────────────────────────────────────────────────────────
+# Auth dependency
+# ────────────────────────────────────────────────────────────────────
+async def get_current_user(request: Request) -> dict:
+    token = request.cookies.get("access_token")
+    if not token:
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            token = auth[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Non authentifié")
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGO])
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Type de token invalide")
+        user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
+        if not user:
+            raise HTTPException(status_code=401, detail="Utilisateur introuvable")
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Session expirée")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Token invalide")
+    except Exception:
+        raise HTTPException(status_code=401, detail="Auth invalide")
+
+async def get_optional_user(request: Request) -> Optional[dict]:
+    try:
+        return await get_current_user(request)
+    except Exception:
+        return None
+
+async def require_admin(user: dict = Depends(get_current_user)) -> dict:
+    if not user.get("is_admin"):
+        raise HTTPException(status_code=403, detail="Accès admin requis")
+    return user
+
+# ────────────────────────────────────────────────────────────────────
+# Pydantic models
+# ────────────────────────────────────────────────────────────────────
+class RegisterIn(BaseModel):
+    username: str = Field(min_length=2, max_length=40)
+    email: EmailStr
+    password: str = Field(min_length=6, max_length=120)
+    turnstile_token: str
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+class MediaIn(BaseModel):
+    tmdb_id: Optional[int] = None
+    media_type: str  # 'movie' | 'tv' | 'anime'
+    title: str
+    original_title: Optional[str] = None
+    overview: Optional[str] = None
+    poster_path: Optional[str] = None
+    backdrop_path: Optional[str] = None
+    release_date: Optional[str] = None
+    vote_average: Optional[float] = None
+    genres: List[str] = []
+    runtime: Optional[int] = None
+    video_url: Optional[str] = None
+    trailer_url: Optional[str] = None
+    is_featured: bool = False
+
+class WatchlistIn(BaseModel):
+    media_id: str
+
+class RequestIn(BaseModel):
+    title: str
+    media_type: str
+    year: Optional[int] = None
+    note: Optional[str] = None
+
+# ────────────────────────────────────────────────────────────────────
+# App + Router
+# ────────────────────────────────────────────────────────────────────
+app = FastAPI(title="Monflix API")
+api = APIRouter(prefix="/api")
+
+@api.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"ok": True, "name": "Monflix API", "version": "1.0"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+@api.get("/health")
+async def health():
+    return {"status": "ok"}
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@api.get("/config")
+async def public_config():
+    return {"turnstile_site_key": os.environ.get("TURNSTILE_SITE_KEY", "")}
 
-# Include the router in the main app
-app.include_router(api_router)
+# ─────── AUTH ───────
+def _set_auth_cookies(resp: Response, access: str, refresh: str):
+    resp.set_cookie("access_token", access, httponly=True, secure=True, samesite="none", max_age=43200, path="/")
+    resp.set_cookie("refresh_token", refresh, httponly=True, secure=True, samesite="none", max_age=2592000, path="/")
 
+@api.post("/auth/register")
+async def register(payload: RegisterIn, request: Request, response: Response):
+    ip = request.client.host if request.client else None
+    if not await verify_turnstile(payload.turnstile_token, ip):
+        raise HTTPException(status_code=400, detail="Captcha invalide ou expiré. Veuillez réessayer.")
+
+    email = payload.email.lower().strip()
+    username = payload.username.strip()
+
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(status_code=400, detail="Un compte existe déjà avec cet email")
+    if await db.users.find_one({"username_lower": username.lower()}):
+        raise HTTPException(status_code=400, detail="Ce pseudo est déjà pris")
+
+    doc = {
+        "email": email,
+        "username": username,
+        "username_lower": username.lower(),
+        "password_hash": hash_password(payload.password),
+        "is_admin": False,
+        "avatar": None,
+        "created_at": datetime.now(timezone.utc),
+    }
+    res = await db.users.insert_one(doc)
+    doc["_id"] = res.inserted_id
+
+    access = create_access_token(str(res.inserted_id), email)
+    refresh = create_refresh_token(str(res.inserted_id))
+    _set_auth_cookies(response, access, refresh)
+    return {"user": user_to_dict(doc), "access_token": access}
+
+@api.post("/auth/login")
+async def login(payload: LoginIn, response: Response):
+    email = payload.email.lower().strip()
+    user = await db.users.find_one({"email": email})
+    if not user or not verify_password(payload.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Email ou mot de passe incorrect")
+
+    access = create_access_token(str(user["_id"]), email)
+    refresh = create_refresh_token(str(user["_id"]))
+    _set_auth_cookies(response, access, refresh)
+    return {"user": user_to_dict(user), "access_token": access}
+
+@api.post("/auth/logout")
+async def logout(response: Response):
+    response.delete_cookie("access_token", path="/")
+    response.delete_cookie("refresh_token", path="/")
+    return {"ok": True}
+
+@api.get("/auth/me")
+async def me(user: dict = Depends(get_current_user)):
+    return user_to_dict(user)
+
+# ─────── TMDB PROXY ───────
+TMDB_BASE = "https://api.themoviedb.org/3"
+
+async def tmdb_get(path: str, params: dict | None = None) -> dict:
+    p = dict(params or {})
+    p.setdefault("api_key", TMDB_API_KEY)
+    p.setdefault("language", "fr-FR")
+    async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0)) as c:
+        r = await c.get(f"{TMDB_BASE}{path}", params=p)
+        if r.status_code != 200:
+            raise HTTPException(status_code=r.status_code, detail=f"TMDB error: {r.text[:200]}")
+        return r.json()
+
+@api.get("/tmdb/search")
+async def tmdb_search(q: str = Query(..., min_length=1), type: str = Query("multi"), page: int = 1):
+    type = type if type in ("movie", "tv", "multi") else "multi"
+    path = "/search/multi" if type == "multi" else f"/search/{type}"
+    return await tmdb_get(path, {"query": q, "page": page, "include_adult": "false"})
+
+@api.get("/tmdb/movie/{movie_id}")
+async def tmdb_movie(movie_id: int):
+    return await tmdb_get(f"/movie/{movie_id}", {"append_to_response": "credits,videos,images,similar"})
+
+@api.get("/tmdb/tv/{tv_id}")
+async def tmdb_tv(tv_id: int):
+    return await tmdb_get(f"/tv/{tv_id}", {"append_to_response": "credits,videos,images,similar"})
+
+@api.get("/tmdb/trending")
+async def tmdb_trending(window: str = "week"):
+    return await tmdb_get(f"/trending/all/{window if window in ('day','week') else 'week'}")
+
+@api.get("/tmdb/popular")
+async def tmdb_popular(type: str = "movie", page: int = 1):
+    type = type if type in ("movie", "tv") else "movie"
+    return await tmdb_get(f"/{type}/popular", {"page": page})
+
+@api.get("/tmdb/top_rated")
+async def tmdb_top_rated(type: str = "movie", page: int = 1):
+    type = type if type in ("movie", "tv") else "movie"
+    return await tmdb_get(f"/{type}/top_rated", {"page": page})
+
+@api.get("/tmdb/genre/list")
+async def tmdb_genres(type: str = "movie"):
+    type = type if type in ("movie", "tv") else "movie"
+    return await tmdb_get(f"/genre/{type}/list")
+
+@api.get("/tmdb/discover")
+async def tmdb_discover(type: str = "movie", genre: Optional[str] = None, page: int = 1, sort: str = "popularity.desc"):
+    type = type if type in ("movie", "tv") else "movie"
+    params = {"page": page, "sort_by": sort, "include_adult": "false"}
+    if genre:
+        params["with_genres"] = genre
+    return await tmdb_get(f"/discover/{type}", params)
+
+# ─────── CATALOG (Monflix internal library) ───────
+def media_to_dict(m: dict) -> dict:
+    return {
+        "id": str(m["_id"]),
+        "tmdb_id": m.get("tmdb_id"),
+        "media_type": m.get("media_type"),
+        "title": m.get("title"),
+        "original_title": m.get("original_title"),
+        "overview": m.get("overview"),
+        "poster_path": m.get("poster_path"),
+        "backdrop_path": m.get("backdrop_path"),
+        "release_date": m.get("release_date"),
+        "vote_average": m.get("vote_average"),
+        "genres": m.get("genres", []),
+        "runtime": m.get("runtime"),
+        "video_url": m.get("video_url"),
+        "trailer_url": m.get("trailer_url"),
+        "is_featured": bool(m.get("is_featured", False)),
+        "created_at": m.get("created_at").isoformat() if m.get("created_at") else None,
+        "views": m.get("views", 0),
+    }
+
+@api.get("/catalog")
+async def list_catalog(
+    type: Optional[str] = None,
+    genre: Optional[str] = None,
+    q: Optional[str] = None,
+    featured: Optional[bool] = None,
+    sort: str = "recent",
+    limit: int = 60,
+):
+    query = {}
+    if type and type in ("movie", "tv", "anime"):
+        query["media_type"] = type
+    if genre:
+        query["genres"] = {"$in": [genre]}
+    if q:
+        query["title"] = {"$regex": q, "$options": "i"}
+    if featured is True:
+        query["is_featured"] = True
+
+    sort_field = {"recent": "created_at", "popular": "views", "rating": "vote_average"}.get(sort, "created_at")
+    cur = db.catalog.find(query).sort(sort_field, -1).limit(min(limit, 200))
+    items = [media_to_dict(m) async for m in cur]
+    return {"items": items, "count": len(items)}
+
+@api.get("/catalog/featured")
+async def get_featured():
+    cur = db.catalog.find({"is_featured": True}).sort("created_at", -1).limit(8)
+    return {"items": [media_to_dict(m) async for m in cur]}
+
+@api.get("/catalog/sections")
+async def catalog_sections():
+    """Returns sections used on home page."""
+    async def section(query, sort_field, limit=12):
+        cur = db.catalog.find(query).sort(sort_field, -1).limit(limit)
+        return [media_to_dict(m) async for m in cur]
+
+    return {
+        "featured":       await section({"is_featured": True}, "created_at", 8),
+        "trending":       await section({}, "views", 12),
+        "movies_recent":  await section({"media_type": "movie"}, "created_at", 12),
+        "tv_recent":      await section({"media_type": "tv"}, "created_at", 12),
+        "anime_recent":   await section({"media_type": "anime"}, "created_at", 12),
+        "top_rated":      await section({"vote_average": {"$gte": 7}}, "vote_average", 12),
+    }
+
+@api.get("/catalog/{media_id}")
+async def get_media(media_id: str):
+    try:
+        m = await db.catalog.find_one({"_id": ObjectId(media_id)})
+    except Exception:
+        raise HTTPException(status_code=400, detail="ID invalide")
+    if not m:
+        raise HTTPException(status_code=404, detail="Média introuvable")
+    # increment views
+    await db.catalog.update_one({"_id": m["_id"]}, {"$inc": {"views": 1}})
+    return media_to_dict(m)
+
+@api.post("/catalog", dependencies=[Depends(require_admin)])
+async def create_media(payload: MediaIn):
+    if payload.media_type not in ("movie", "tv", "anime"):
+        raise HTTPException(status_code=400, detail="Type média invalide")
+    if payload.tmdb_id:
+        existing = await db.catalog.find_one({"tmdb_id": payload.tmdb_id, "media_type": payload.media_type})
+        if existing:
+            raise HTTPException(status_code=400, detail="Ce contenu existe déjà dans le catalogue")
+    doc = payload.model_dump()
+    doc["created_at"] = datetime.now(timezone.utc)
+    doc["views"] = 0
+    res = await db.catalog.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    return media_to_dict(doc)
+
+@api.put("/catalog/{media_id}", dependencies=[Depends(require_admin)])
+async def update_media(media_id: str, payload: MediaIn):
+    try:
+        oid = ObjectId(media_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="ID invalide")
+    upd = payload.model_dump(exclude_none=True)
+    r = await db.catalog.update_one({"_id": oid}, {"$set": upd})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Média introuvable")
+    m = await db.catalog.find_one({"_id": oid})
+    return media_to_dict(m)
+
+@api.delete("/catalog/{media_id}", dependencies=[Depends(require_admin)])
+async def delete_media(media_id: str):
+    try:
+        oid = ObjectId(media_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="ID invalide")
+    r = await db.catalog.delete_one({"_id": oid})
+    if r.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Média introuvable")
+    return {"ok": True}
+
+# ─────── WATCHLIST ───────
+@api.get("/watchlist")
+async def get_watchlist(user: dict = Depends(get_current_user)):
+    cur = db.watchlist.find({"user_id": user["_id"]}).sort("added_at", -1)
+    items = []
+    async for w in cur:
+        try:
+            m = await db.catalog.find_one({"_id": ObjectId(w["media_id"])})
+            if m:
+                items.append(media_to_dict(m))
+        except Exception:
+            continue
+    return {"items": items}
+
+@api.post("/watchlist")
+async def add_watchlist(payload: WatchlistIn, user: dict = Depends(get_current_user)):
+    try:
+        ObjectId(payload.media_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="ID invalide")
+    await db.watchlist.update_one(
+        {"user_id": user["_id"], "media_id": payload.media_id},
+        {"$setOnInsert": {"user_id": user["_id"], "media_id": payload.media_id, "added_at": datetime.now(timezone.utc)}},
+        upsert=True,
+    )
+    return {"ok": True}
+
+@api.delete("/watchlist/{media_id}")
+async def remove_watchlist(media_id: str, user: dict = Depends(get_current_user)):
+    await db.watchlist.delete_one({"user_id": user["_id"], "media_id": media_id})
+    return {"ok": True}
+
+# ─────── REQUESTS (demandes d'ajout) ───────
+@api.post("/requests")
+async def create_request(payload: RequestIn, user: dict = Depends(get_current_user)):
+    doc = payload.model_dump()
+    doc["user_id"] = user["_id"]
+    doc["username"] = user.get("username")
+    doc["status"] = "pending"
+    doc["created_at"] = datetime.now(timezone.utc)
+    res = await db.requests.insert_one(doc)
+    return {"id": str(res.inserted_id), "status": "pending"}
+
+@api.get("/requests", dependencies=[Depends(require_admin)])
+async def list_requests():
+    cur = db.requests.find({}).sort("created_at", -1).limit(200)
+    items = []
+    async for r in cur:
+        items.append({
+            "id": str(r["_id"]),
+            "title": r.get("title"),
+            "media_type": r.get("media_type"),
+            "year": r.get("year"),
+            "note": r.get("note"),
+            "username": r.get("username"),
+            "status": r.get("status"),
+            "created_at": r.get("created_at").isoformat() if r.get("created_at") else None,
+        })
+    return {"items": items}
+
+# ─────── ADMIN STATS ───────
+@api.get("/admin/stats", dependencies=[Depends(require_admin)])
+async def admin_stats():
+    return {
+        "users": await db.users.count_documents({}),
+        "catalog": await db.catalog.count_documents({}),
+        "movies": await db.catalog.count_documents({"media_type": "movie"}),
+        "tv": await db.catalog.count_documents({"media_type": "tv"}),
+        "anime": await db.catalog.count_documents({"media_type": "anime"}),
+        "requests": await db.requests.count_documents({}),
+        "pending_requests": await db.requests.count_documents({"status": "pending"}),
+    }
+
+@api.get("/admin/users", dependencies=[Depends(require_admin)])
+async def admin_users():
+    cur = db.users.find({}).sort("created_at", -1).limit(500)
+    return {"items": [user_to_dict(u) async for u in cur]}
+
+# ────────────────────────────────────────────────────────────────────
+# Startup: indexes + seed admin + seed demo data
+# ────────────────────────────────────────────────────────────────────
+DEMO_SEED_KEY = "demo_v1_seeded"
+
+async def seed_admin():
+    existing = await db.users.find_one({"email": ADMIN_EMAIL.lower()})
+    if not existing:
+        await db.users.insert_one({
+            "email": ADMIN_EMAIL.lower(),
+            "username": "Admin",
+            "username_lower": "admin",
+            "password_hash": hash_password(ADMIN_PASSWORD),
+            "is_admin": True,
+            "avatar": None,
+            "created_at": datetime.now(timezone.utc),
+        })
+        logger.info(f"Seeded admin user: {ADMIN_EMAIL}")
+    elif not verify_password(ADMIN_PASSWORD, existing["password_hash"]):
+        await db.users.update_one(
+            {"_id": existing["_id"]},
+            {"$set": {"password_hash": hash_password(ADMIN_PASSWORD), "is_admin": True}}
+        )
+        logger.info(f"Updated admin password for: {ADMIN_EMAIL}")
+
+async def seed_demo_catalog():
+    """Seed a small starter catalog by fetching trending from TMDB once."""
+    flag = await db.meta.find_one({"_id": DEMO_SEED_KEY})
+    if flag:
+        return
+    try:
+        # Fetch trending movies & tv to seed
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0)) as c:
+            r = await c.get(f"{TMDB_BASE}/trending/all/week",
+                            params={"api_key": TMDB_API_KEY, "language": "fr-FR"})
+            data = r.json()
+            results = data.get("results", [])[:20]
+            # Fetch popular tv
+            r2 = await c.get(f"{TMDB_BASE}/tv/popular",
+                             params={"api_key": TMDB_API_KEY, "language": "fr-FR"})
+            tvs = r2.json().get("results", [])[:10]
+
+        docs = []
+        for i, m in enumerate(results):
+            media_type = "tv" if m.get("media_type") == "tv" else "movie"
+            docs.append({
+                "tmdb_id": m.get("id"),
+                "media_type": media_type,
+                "title": m.get("title") or m.get("name") or "Sans titre",
+                "original_title": m.get("original_title") or m.get("original_name"),
+                "overview": m.get("overview"),
+                "poster_path": m.get("poster_path"),
+                "backdrop_path": m.get("backdrop_path"),
+                "release_date": m.get("release_date") or m.get("first_air_date"),
+                "vote_average": m.get("vote_average"),
+                "genres": [],
+                "video_url": None,
+                "trailer_url": None,
+                "is_featured": i < 5,
+                "created_at": datetime.now(timezone.utc),
+                "views": 0,
+            })
+        for m in tvs:
+            docs.append({
+                "tmdb_id": m.get("id"),
+                "media_type": "tv",
+                "title": m.get("name") or "Sans titre",
+                "original_title": m.get("original_name"),
+                "overview": m.get("overview"),
+                "poster_path": m.get("poster_path"),
+                "backdrop_path": m.get("backdrop_path"),
+                "release_date": m.get("first_air_date"),
+                "vote_average": m.get("vote_average"),
+                "genres": [],
+                "video_url": None,
+                "trailer_url": None,
+                "is_featured": False,
+                "created_at": datetime.now(timezone.utc),
+                "views": 0,
+            })
+        if docs:
+            await db.catalog.insert_many(docs)
+            logger.info(f"Seeded {len(docs)} catalog items from TMDB")
+        await db.meta.insert_one({"_id": DEMO_SEED_KEY, "at": datetime.now(timezone.utc)})
+    except Exception as e:
+        logger.error(f"Seed demo failed: {e}")
+
+@app.on_event("startup")
+async def on_startup():
+    try:
+        await db.users.create_index("email", unique=True)
+        await db.users.create_index("username_lower", unique=True)
+        await db.catalog.create_index([("tmdb_id", 1), ("media_type", 1)])
+        await db.catalog.create_index("media_type")
+        await db.watchlist.create_index([("user_id", 1), ("media_id", 1)], unique=True)
+    except Exception as e:
+        logger.warning(f"Index creation: {e}")
+    await seed_admin()
+    # Seed demo data in background — don't block startup
+    asyncio.create_task(seed_demo_catalog())
+
+@app.on_event("shutdown")
+async def on_shutdown():
+    client.close()
+
+# ────────────────────────────────────────────────────────────────────
+# Mount + CORS
+# ────────────────────────────────────────────────────────────────────
+app.include_router(api)
 app.add_middleware(
     CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_origins=["*"],  # cookies use SameSite=None+Secure; for prod replace with explicit origin
+    allow_credentials=False,  # since we send Bearer token in localStorage too
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()

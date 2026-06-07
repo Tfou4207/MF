@@ -1,56 +1,100 @@
-import { useEffect } from "react";
-import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-import { HOME } from "@/constants/testIds";
+import React, { useEffect, useState } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import "./App.css";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
+import { AuthProvider, useAuth } from "./lib/auth";
+import { ToastProvider } from "./lib/toast";
 
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
+import Navbar from "./components/Navbar";
+import Footer from "./components/Footer";
 
+import HomePage from "./pages/HomePage";
+import CatalogPage from "./pages/CatalogPage";
+import DetailPage from "./pages/DetailPage";
+import WatchPage from "./pages/WatchPage";
+import WatchlistPage from "./pages/WatchlistPage";
+import AdminPage from "./pages/AdminPage";
+import { LoginPage, RegisterPage } from "./pages/AuthPages";
+
+function CinematicIntro() {
+  const [show, setShow] = useState(() => !sessionStorage.getItem("monflix_intro_seen"));
   useEffect(() => {
-    helloWorldApi();
-  }, []);
-
+    if (!show) return;
+    const t = setTimeout(() => {
+      sessionStorage.setItem("monflix_intro_seen", "1");
+      setShow(false);
+    }, 3300);
+    return () => clearTimeout(t);
+  }, [show]);
+  if (!show) return null;
   return (
-    <div>
-      <header className="App-header">
-        <a
-          data-testid={HOME.emergentLink}
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
-
-function App() {
-  return (
-    <div className="App">
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
+    <div className="intro-overlay" data-testid="cinematic-intro">
+      <div className="intro-logo">MON<span>FLIX</span>
+        <div className="intro-tagline">Votre univers cinéma</div>
+      </div>
     </div>
   );
 }
 
-export default App;
+function ProtectedRoute({ children, adminOnly = false }) {
+  const { user } = useAuth();
+  const location = useLocation();
+  if (user === null) return <div className="loading-screen"><div className="spinner" /></div>;
+  if (user === false || !user.id) return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  if (adminOnly && !user.is_admin) return <Navigate to="/" replace />;
+  return children;
+}
+
+function Layout({ children }) {
+  return (
+    <>
+      <Navbar />
+      {children}
+      <Footer />
+    </>
+  );
+}
+
+function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<Layout><HomePage /></Layout>} />
+      <Route path="/films" element={<Layout><CatalogPage type="movie" eyebrow="● Bibliothèque" title="Films" /></Layout>} />
+      <Route path="/series" element={<Layout><CatalogPage type="tv" eyebrow="● Bibliothèque" title="Séries" /></Layout>} />
+      <Route path="/animes" element={<Layout><CatalogPage type="anime" eyebrow="● Bibliothèque" title="Animés" /></Layout>} />
+      <Route path="/title/:id" element={<Layout><DetailPage /></Layout>} />
+      <Route path="/watch/:id" element={<WatchPage />} />
+      <Route path="/login" element={<Layout><LoginPage /></Layout>} />
+      <Route path="/register" element={<Layout><RegisterPage /></Layout>} />
+      <Route path="/watchlist" element={
+        <ProtectedRoute>
+          <Layout><WatchlistPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/admin" element={
+        <ProtectedRoute adminOnly>
+          <Layout><AdminPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="*" element={<Layout>
+        <div className="empty-state" style={{ minHeight: "60vh", paddingTop: 120 }} data-testid="not-found">
+          <h2>Page introuvable</h2>
+          <p>La page que vous recherchez n'existe pas.</p>
+        </div>
+      </Layout>} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <CinematicIntro />
+          <AppRoutes />
+        </BrowserRouter>
+      </AuthProvider>
+    </ToastProvider>
+  );
+}
