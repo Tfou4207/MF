@@ -208,7 +208,6 @@ export default function WatchPage() {
             title={item.title}
             src={mode === "stream" ? urls.stream : urls.download}
             allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-            allowFullScreen
             referrerPolicy="origin"
             frameBorder="0"
           />

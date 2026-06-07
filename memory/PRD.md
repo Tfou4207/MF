@@ -62,3 +62,25 @@ After clarification:
 - [ ] CSV import of legacy data (if user later exports MySQL)
 - [ ] Better SEO meta per title page
 - [ ] PWA install
+
+## Iteration 2 — Jan 2026
+### Added
+- ✅ **Wavewatch iframe streaming** — Each movie/episode page embeds `https://wwembed.wavewatch.top/api/v1/streaming/ww-movie-{tmdb_id}` (or `ww-tv-{tmdb_id}-s{n}-e{n}`). Download tab switches to `/download/...` URL.
+- ✅ **Episode selector** — For TV/anime, page loads TMDB seasons + episodes via new `/api/tmdb/tv/{id}/season/{n}` endpoint, with thumbnail cards and S/E switcher.
+- ✅ **Live TV page (`/live`)** — Full integration of livewatch.top API with 6 sections via backend proxy `/api/live/{section}`:
+  - Chaînes TV (9700+ channels)
+  - DaddyTV
+  - Sports
+  - Football
+  - BossTV
+  - Programme (TV guide)
+  Each section has search, country/category filters, click-to-play modal with iframe, multi-stream picker for matches.
+- ✅ **Cinematic intro on every reload** — removed sessionStorage gate.
+
+### Test Results (iteration_2.json)
+- Backend: **37/37 cumulative (10 new + 27 carry-over) ✅**
+- Frontend: **~95%** — all new flows verified
+
+### Known minor items (non-blocking)
+- 9700+ channels rendered without virtualization → could optimize with react-window for low-end devices
+- LiveWatch in-memory cache is 60s, single-worker only
