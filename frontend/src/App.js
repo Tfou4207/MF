@@ -14,18 +14,15 @@ import DetailPage from "./pages/DetailPage";
 import WatchPage from "./pages/WatchPage";
 import WatchlistPage from "./pages/WatchlistPage";
 import AdminPage from "./pages/AdminPage";
+import LivePage from "./pages/LivePage";
 import { LoginPage, RegisterPage } from "./pages/AuthPages";
 
 function CinematicIntro() {
-  const [show, setShow] = useState(() => !sessionStorage.getItem("monflix_intro_seen"));
+  const [show, setShow] = useState(true);
   useEffect(() => {
-    if (!show) return;
-    const t = setTimeout(() => {
-      sessionStorage.setItem("monflix_intro_seen", "1");
-      setShow(false);
-    }, 3300);
+    const t = setTimeout(() => setShow(false), 3300);
     return () => clearTimeout(t);
-  }, [show]);
+  }, []);
   if (!show) return null;
   return (
     <div className="intro-overlay" data-testid="cinematic-intro">
@@ -62,6 +59,7 @@ function AppRoutes() {
       <Route path="/films" element={<Layout><CatalogPage type="movie" eyebrow="● Bibliothèque" title="Films" /></Layout>} />
       <Route path="/series" element={<Layout><CatalogPage type="tv" eyebrow="● Bibliothèque" title="Séries" /></Layout>} />
       <Route path="/animes" element={<Layout><CatalogPage type="anime" eyebrow="● Bibliothèque" title="Animés" /></Layout>} />
+      <Route path="/live" element={<Layout><LivePage /></Layout>} />
       <Route path="/title/:id" element={<Layout><DetailPage /></Layout>} />
       <Route path="/watch/:id" element={<WatchPage />} />
       <Route path="/login" element={<Layout><LoginPage /></Layout>} />

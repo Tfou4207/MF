@@ -1,0 +1,49 @@
+{
+  "summary": "Iteration 2 testing complete. Backend: 10/10 new tests pass (TMDB season endpoint + 6 LiveWatch proxy endpoints + 404 + cache). Total cumulative: 37/37. Frontend: all new flows verified — /live page loads 9472 channels with working filters/search/country, all 6 tabs functional, channel modal opens iframe with livewatch embed URL, football/sports/bosstv show match cards, stream-picker code path verified (single-embed matches open modal directly), WatchPage builds correct wavewatch URLs for movie (ww-movie-{tmdb_id}) and tv (ww-tv-{tmdb_id}-sX-eY), stream/download toggle works, episode selector loads seasons + episodes from TMDB and clicking an episode updates iframe src + title (S1E3 confirmed for Spider-Noir tmdb=220102), no-video-banner shows for items lacking tmdb_id, CinematicIntro displays on initial mount of /.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/tmdb/tv/{id}/season/{n} with invalid season", "issue": "Returns 404 from TMDB upstream (proxied) — fine, but no explicit guard for negative/zero season numbers (TMDB happens to 404 correctly). Cosmetic."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "EpisodeSelector season-select", "issue": "React hydration console warning: 'In HTML, <span> cannot be a child of <option>'. Not visible to user but emits console.error. Option text uses interpolation that may render a span via lucide-react icon or similar (couldn't pinpoint exactly — review <select> options).", "selector": "[data-testid='season-select']", "priority": "LOW"},
+      {"component": "WatchPage iframe", "issue": "Console warning: 'Allow attribute will take precedence over allowfullscreen'. Cosmetic — remove allowFullScreen since allow already includes fullscreen.", "selector": "[data-testid='watch-player'] iframe", "priority": "LOW"},
+      {"component": "WatchPage episode list", "issue": "Episode cards below the sticky watch-player can be obscured/intercepted by the player overlay when clicked on initial viewport — needed scroll_into_view + force-click in tests. Works once scrolled, but real users may experience first-click being eaten. Consider adding scroll padding or ensuring pointer-events isolation between player and ep-list.", "selector": "[data-testid^='ep-card-']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "CinematicIntro on every page load", "issue": "Intro is mounted ONCE at App root outside <Routes>. It plays on full page reload but does NOT re-play on SPA route navigation (Link clicks). Request asked for 'every navigation to / shows intro-overlay' — currently only triggers on hard reload / first mount. If true re-play on every route change is desired, move CinematicIntro inside a per-route component or key it on location.pathname.", "affected_selectors": ["[data-testid='cinematic-intro']"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter2_live_season.py",
+    "/app/backend/tests/test_monflix_api.py",
+    "/app/test_reports/pytest/iter2_results.xml"
+  ],
+  "action_items": [
+    "Decide intended CinematicIntro behavior: if it should play on EVERY route navigation (not just full reload), re-mount it with key={location.pathname} or move inside <Layout>. If only on hard reload, current behavior is fine.",
+    "Fix hydration warning in season-select <option> (remove any non-text child elements).",
+    "Remove redundant allowFullScreen prop on player iframes (allow attr already covers it).",
+    "Ensure episode list is not visually overlapped/intercepted by the sticky watch-player on click. Could add CSS scroll-margin-top or ensure player container does not capture pointer events on its outer area.",
+    "(Carry-over from iter 1) Turnstile site key 0x4AAAAAADgaIG1ep-q7ej6q still not whitelisted for preview domain — registration UI still blocked by Cloudflare error 110200 in this environment."
+  ],
+  "critical_code_review_comments": [
+    "LIVEWATCH cache `_livewatch_cache` is a module-level dict — fine for single-worker uvicorn but will not be shared across multiple workers/replicas. Consider Redis or document the single-worker assumption.",
+    "LiveWatch upstream returns ~9700 channels in a single response (~several MB). Frontend renders ALL 9472 DOM cards (no virtualization) — confirmed in tests. This is heavy on low-end devices. Consider react-window virtualization for the channels grid.",
+    "WatchPage EpisodeSelector internal state season/episode is initialized from `value` prop only ONCE (useState initial). If parent ever updates value prop externally, child won't re-sync. Currently parent only reads from child via onChange so OK, but fragile.",
+    "buildWavewatchUrls hard-codes anime→tv mapping inside the useMemo call. OK but consider centralizing media-type normalization.",
+    "@app.on_event startup/shutdown still deprecated (carry-over from iter 1). Use lifespan."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iter2_live_season.py"
+  ],
+  "success_rate": {"backend": "100% (10/10 new + 27/27 carry-over = 37/37)", "frontend": "~95% — all new features work; only nits (hydration warning, sticky player click interception, intro re-play semantics)"},
+  "test_credentials": "admin@monflix.com / MonflixAdmin2026! — verified working",
+  "seed_data_creation": "Used existing seeded catalog (Spider-Noir tmdb=220102 for TV episode test, Backrooms tmdb=1083381 for movie). Created+deleted ephemeral TEST_NoTmdb movie via admin API to verify no-video-banner. All cleaned up.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 2 additions all verified. Backend test files: test_monflix_api.py (27 cases, iter 1) + test_iter2_live_season.py (10 cases, iter 2). Run with: pytest /app/backend/tests/ -v. LiveWatch cache makes repeated /api/live/{section} calls very fast (<1s). For TV episode clicking in playwright, ALWAYS scroll_into_view + force=True because the sticky watch-player can intercept clicks. The cinematic intro is mounted at App root and plays only on full reload — confirm with main agent if SPA-route replay is desired. Wavewatch URL format confirmed: streaming/ww-movie-{id}, streaming/ww-tv-{id}-s{n}-e{n}, download/ww-movie-{id}, download/ww-tv-{id}-s{n}-e{n}.",
+  "rca of the issue": "No critical bugs. The episode click interception on first viewport is the only real UX concern — due to sticky watch-player and ep-list scrolling under it. Recommended mitigation: add scroll-margin-top to .ep-card or scroll the clicked episode into view on selection. The intro re-play semantics is a product decision (current = on mount only; request implies = on every load) and should be clarified with the main agent."
+}

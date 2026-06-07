@@ -278,6 +278,10 @@ async def tmdb_movie(movie_id: int):
 async def tmdb_tv(tv_id: int):
     return await tmdb_get(f"/tv/{tv_id}", {"append_to_response": "credits,videos,images,similar"})
 
+@api.get("/tmdb/tv/{tv_id}/season/{season_number}")
+async def tmdb_season(tv_id: int, season_number: int):
+    return await tmdb_get(f"/tv/{tv_id}/season/{season_number}")
+
 @api.get("/tmdb/trending")
 async def tmdb_trending(window: str = "week"):
     return await tmdb_get(f"/trending/all/{window if window in ('day','week') else 'week'}")
@@ -304,6 +308,42 @@ async def tmdb_discover(type: str = "movie", genre: Optional[str] = None, page: 
     if genre:
         params["with_genres"] = genre
     return await tmdb_get(f"/discover/{type}", params)
+
+# ─────── LIVEWATCH PROXY (Live TV) ───────
+LIVEWATCH_BASE = "https://livewatch.top/api/v1/public"
+LIVEWATCH_ENDPOINTS = {
+    "channels": "/all",
+    "daddy":    "/daddy/channels",
+    "sports":   "/sports",
+    "football": "/football",
+    "bosstv":   "/bosstv",
+    "info":     "/sports/info",
+}
+_livewatch_cache = {}
+
+async def livewatch_get(key: str) -> dict:
+    path = LIVEWATCH_ENDPOINTS.get(key)
+    if not path:
+        raise HTTPException(status_code=404, detail="LiveWatch endpoint inconnu")
+    # 60s cache
+    cached = _livewatch_cache.get(key)
+    now = datetime.now(timezone.utc).timestamp()
+    if cached and (now - cached["at"]) < 60:
+        return cached["data"]
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=8.0)) as c:
+            r = await c.get(f"{LIVEWATCH_BASE}{path}", headers={"User-Agent": "Monflix/1.0"})
+            r.raise_for_status()
+            data = r.json()
+        _livewatch_cache[key] = {"at": now, "data": data}
+        return data
+    except httpx.HTTPError as e:
+        logger.error(f"LiveWatch {key} fetch error: {e}")
+        raise HTTPException(status_code=502, detail=f"LiveWatch indisponible: {str(e)[:120]}")
+
+@api.get("/live/{section}")
+async def get_live(section: str):
+    return await livewatch_get(section)
 
 # ─────── CATALOG (Monflix internal library) ───────
 def media_to_dict(m: dict) -> dict:

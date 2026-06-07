@@ -12,6 +12,7 @@ export default function Footer() {
           <Link to="/films">Films</Link>
           <Link to="/series">Séries</Link>
           <Link to="/animes">Animés</Link>
+          <Link to="/live">TV en direct</Link>
         </div>
         <div className="footer-copy">
           © {new Date().getFullYear()} <span>MONFLIX</span> — Tous droits réservés
