@@ -1,0 +1,64 @@
+# MONFLIX — Product Requirements Document
+
+## Original Problem Statement
+> "Fait fonctionner mon site"
+
+User uploaded `monflix.zip` — an existing PHP + MySQL streaming platform.
+After clarification:
+- ✅ Wants the site rebuilt in **React + FastAPI + MongoDB** (Emergent stack)
+- ✅ Fresh database (no data migration from PHP version)
+- ✅ TMDB API key provided: `c04dc2527d0065d04f351a5e2c53c405`
+- ✅ Cloudflare Turnstile captcha on registration (site key + secret provided)
+- ✅ No SMTP / no email verification on signup
+- ✅ Test admin account requested
+
+## Architecture
+- **Frontend**: React (CRA), React Router, axios, @marsidev/react-turnstile, lucide-react
+- **Backend**: FastAPI, motor (async MongoDB), bcrypt, PyJWT, httpx
+- **Database**: MongoDB (`monflix_db`)
+- **External APIs**: TMDB v3 (proxied), Cloudflare Turnstile siteverify
+
+## User Personas
+1. **Visitor** — browse home/catalog without login
+2. **Member** — registered user; watchlist, content requests, watch
+3. **Admin** — full catalog CRUD, view requests, statistics
+
+## Core Features Implemented (Session 1 — Jan 2026)
+- ✅ **Auth** : JWT-based register/login/logout/me; bcrypt; Cloudflare Turnstile gating registration; access_token stored in localStorage (`monflix_token`); seed admin idempotent
+- ✅ **Catalog** : MongoDB-backed library; movies / tv / anime; featured flag; views counter; filtering by type/genre/q/sort; sections endpoint for home
+- ✅ **TMDB Proxy** : search, movie/tv details (with credits/videos/images/similar), trending, popular, top_rated, genre list, discover
+- ✅ **Home Page** : cinematic intro overlay, hero auto-carousel (6.5s), 5 sections (Tendances / Films récents / Séries récentes / Animés récents / Mieux notés), Request form
+- ✅ **Catalog Pages** : `/films`, `/series`, `/animes` with search + sort filters
+- ✅ **Detail Page** : poster + backdrop hero, metadata, genres, watchlist toggle, play
+- ✅ **Watch Page** : YouTube embed / direct video / m3u8 / no-video banner with issue report
+- ✅ **Watchlist** : add/remove/list; auth required
+- ✅ **Content Requests** : users can request missing titles; admin views them
+- ✅ **Admin Panel** : stats dashboard, TMDB autocomplete search (multi/movie/tv), one-click add to catalog, edit modal (title/video_url/trailer/overview/type/featured), delete, requests review
+- ✅ **Cinematic Design** : Bebas Neue + DM Sans, dark theme with red/orange accents, glass-morphism nav, intro animation, hover micro-animations on cards
+- ✅ **Seed** : on first start, fetches 30 trending+popular items from TMDB (idempotent via `meta.demo_v1_seeded` flag)
+
+## Test Results (iteration_1)
+- Backend: **100% (27/27 pytest)**
+- Frontend: **~95%** (all flows OK except external Turnstile widget error 110200)
+
+## Known Environmental Issue (NOT a code bug)
+- ⚠️ **Cloudflare Turnstile widget error 110200** — the user's site key `0x4AAAAAADgaIG1ep-q7ej6q` was created without whitelisting the preview hostname.
+- **Action required by user**: In Cloudflare dashboard → Turnstile → the site for this key, add `site-operationnel-2.preview.emergentagent.com` (or `*.preview.emergentagent.com`) to allowed hostnames. The backend secret verification is fully functional.
+
+## Backlog / Future
+### P1
+- [ ] Whitelist preview domain in Cloudflare Turnstile (USER ACTION)
+- [ ] Profile / Account page (avatar, change password)
+- [ ] Continue watching (progress tracking)
+
+### P2
+- [ ] Watch parties (websockets) — was in PHP version
+- [ ] Live chat room — was in PHP version
+- [ ] Seasons/episodes for TV shows (currently single-watch URL)
+- [ ] Comments / reviews per title
+- [ ] Recommendations engine
+
+### P3
+- [ ] CSV import of legacy data (if user later exports MySQL)
+- [ ] Better SEO meta per title page
+- [ ] PWA install
