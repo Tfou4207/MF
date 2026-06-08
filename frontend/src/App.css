@@ -996,7 +996,7 @@ button { font-family: inherit; cursor: pointer; }
 
 /* ─── Responsive ─── */
 @media (max-width: 900px) {
-  .navbar { padding: 0 18px; }
+  .navbar { padding: 0 14px; }
   .nav-links { display: none; }
   .burger { display: flex; }
   .nav-links.mobile-open {
@@ -1009,6 +1009,8 @@ button { font-family: inherit; cursor: pointer; }
     padding: 20px;
     gap: 0;
     border-bottom: 1px solid var(--border);
+    max-height: calc(100vh - var(--nav-h));
+    overflow-y: auto;
   }
   .nav-links.mobile-open a {
     width: 100%;
@@ -1016,18 +1018,81 @@ button { font-family: inherit; cursor: pointer; }
     border-bottom: 1px solid var(--border);
     padding: 14px 0;
   }
-  .hero { padding: 0; min-height: 480px; }
-  .hero-slide { padding: 0 24px; }
-  .hero-dots { right: 24px; bottom: 24px; }
-  .section, .request-section { padding-left: 18px; padding-right: 18px; }
-  .filters-bar { padding-left: 18px; padding-right: 18px; }
+  .nav-right { gap: 6px; }
+  .nav-right .btn-ghost { padding: 8px 10px; font-size: .72rem; }
+  .nav-right .btn-nav { padding: 8px 14px; font-size: .72rem; }
+  .user-chip { padding: 4px 10px 4px 4px; font-size: .72rem; }
+  .user-chip span { display: none; }
+  .notif-bell { width: 34px; height: 34px; }
+
+  .hero { padding: 0; min-height: 460px; height: 70vh; }
+  .hero-slide { padding: 0 18px; }
+  .hero-bg { left: 0; mask-image: linear-gradient(to top, transparent 0%, rgba(0,0,0,.8) 60%, black 100%); -webkit-mask-image: linear-gradient(to top, transparent 0%, rgba(0,0,0,.8) 60%, black 100%); }
+  .hero-overlay { background: linear-gradient(to top, rgba(7,7,13,1) 0%, rgba(7,7,13,0.85) 50%, transparent 100%); }
+  .hero-content { transform: translateX(0); }
+  .hero-title { font-size: 1.8rem; }
+  .hero-desc { font-size: .85rem; max-width: 100%; -webkit-line-clamp: 2; }
+  .hero-dots { right: 18px; bottom: 18px; }
+  .hero-actions .btn-play, .hero-actions .btn-info { padding: 12px 18px; font-size: .78rem; }
+
+  .section, .request-section { padding-left: 14px; padding-right: 14px; }
+  .section { padding-top: 48px; }
+  .section-title { font-size: 1.6rem; }
+  .filters-bar { padding-left: 14px; padding-right: 14px; }
   .footer { padding: 48px 18px 24px; }
-  .detail-hero { padding: 64px 18px 28px; }
+
+  .detail-hero { padding: 64px 14px 28px; min-height: 60vh; }
   .detail-content { grid-template-columns: 1fr; gap: 24px; }
-  .detail-poster { max-width: 200px; margin: 0 auto; }
-  .watch-info { padding: 18px; }
-  .admin-wrap { padding: 24px 18px; }
-  .cards-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+  .detail-poster { max-width: 180px; margin: 0 auto; }
+  .detail-title { font-size: 2rem; }
+  .detail-overview { font-size: .88rem; }
+  .detail-actions { flex-direction: column; }
+  .detail-actions > * { width: 100%; justify-content: center; }
+  .detail-tv-section { padding: 32px 14px 0; }
+
+  .watch-info { padding: 18px 14px; }
+  .admin-wrap { padding: 24px 14px; }
+  .cards-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+  .card-title { font-size: .85rem; }
+  .card-meta { font-size: .72rem; }
+
+  .live-modal-overlay { padding: 8px; }
+  .live-modal { max-width: 100%; border-radius: 12px; max-height: 96vh; }
+  .live-modal-header { padding: 12px 14px; }
+  .live-modal-title { font-size: .9rem; }
+  .live-modal-player { aspect-ratio: 16/9; }
+
+  .browse-filters { gap: 8px; }
+  .browse-filters > * { width: 100%; max-width: 100% !important; }
+
+  .pagination { gap: 4px; padding: 20px 0 8px; }
+  .pag-btn, .pag-num { padding: 6px 10px; font-size: .74rem; }
+  .pag-btn span { display: none; }
+  .pag-info { width: 100%; text-align: center; margin: 6px 0 0; }
+
+  .seasons-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+  .episode-row { grid-template-columns: 1fr; }
+  .episode-body { padding: 14px 14px 16px; }
+  .episode-actions > * { flex: 1; }
+
+  .trailers-grid { grid-template-columns: 1fr; gap: 12px; }
+  .cast-row { grid-template-columns: repeat(auto-fill, minmax(95px, 1fr)); gap: 10px; }
+  .cast-avatar { width: 72px; height: 72px; }
+  .cast-name { font-size: .75rem; }
+  .cast-role { font-size: .65rem; }
+
+  .live-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .live-match-grid { grid-template-columns: 1fr; }
+  .live-tabs { padding: 4px; gap: 4px; }
+  .live-tab { padding: 8px 12px; font-size: .72rem; }
+  .live-tab span { display: none; }
+
+  .admin-stats { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .stat-card { padding: 16px; }
+  .stat-value { font-size: 1.8rem; }
+  .account-tabs { padding: 4px; gap: 2px; }
+  .account-tab { padding: 8px 12px; font-size: .72rem; }
+  .admin-title { font-size: 2rem; }
 }
 
 /* ─── Scrollbars ─── */
@@ -1382,9 +1447,12 @@ button { font-family: inherit; cursor: pointer; }
   border-radius: 16px;
   width: 100%;
   max-width: 1080px;
-  overflow: hidden;
+  max-height: 92vh;
+  overflow-y: auto;
   box-shadow: 0 30px 80px rgba(0,0,0,.7);
   animation: modalIn .25s ease;
+  display: flex;
+  flex-direction: column;
 }
 @keyframes modalIn { from { transform: scale(.96); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .live-modal-header {
@@ -1468,6 +1536,12 @@ button { font-family: inherit; cursor: pointer; }
   max-width: 720px;
   position: relative;
   overflow: hidden;
+}
+@media (max-width: 700px) {
+  .support-gate { padding: 32px 18px; border-radius: 14px; }
+  .support-gate-title { font-size: 1.5rem; letter-spacing: 2px; }
+  .support-gate-desc { font-size: .85rem; }
+  .btn-support { padding: 14px 20px; font-size: .82rem; letter-spacing: .5px; width: 100%; justify-content: center; }
 }
 .support-gate::before {
   content: '';

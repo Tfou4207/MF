@@ -1,0 +1,42 @@
+{
+  "summary": "Iteration 5 (polish: SupportGate no-persistence, Live TV gating, TmdbCard simplified, Pagination no-cap, Footer removed, responsive) fully verified. Backend: 69/69 tests still pass (no regression). Frontend acceptance tests all green: (1) SupportGate localStorage 'monflix_support_unlock_until' STAYS null after click — modal reopened twice on /tmdb/movie/550 with detail-watch-btn, support-gate re-appeared each time, no persistence. (2) Live channel modal: clicking live-card-channels opens live-player-modal with support-gate visible, iframes=0 BEFORE unlock; clicking support-unlock-btn loads 1 iframe; reopen → gate again. (3) Live football: clicking live-match-football with multi-embed shows stream-picker FIRST (stream-pick-0..N), picking a stream opens live-player-modal with support-gate gating playback. (4) /films TmdbCard: 20 cards rendered, 0 tmdb-card-watch-* and 0 tmdb-card-download-* buttons — cards are pure Links to detail pages. (5) Pagination no cap: /films Populaires shows 'Page 1 / 57287' (>500 confirmed) — and 1,145,729 résultats displayed; clicking pag-last hits TMDB's hard 500-page limit and surfaces a TMDB error (expected per spec). (6) Footer: data-testid='footer' count = 0 on /, /films, /series, /animes, /live, /tmdb/movie/550, /login, /register. (7) Responsive: tablet 768px /films no horizontal scroll; mobile 390px /films, /tmdb/movie/550, /live, /account, /admin all have scrollWidth==clientWidth==390 (zero horizontal overflow); mobile support-gate modal: gate width 308px (41px gutter each side), unlock button 270px — fits viewport with readable typography. Screenshots confirm tablet shows burger navbar and 5-col cards grid; mobile modal poster centered, title 'POUR LANCER LA LECTURE' renders cleanly with full-width SOUTENIR & DÉBLOQUER button.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/films tablet 768px", "issues": ["Grid still shows 5 columns at 768px; could drop to 3-4 for more comfortable touch targets, but no horizontal overflow so acceptable."]},
+      {"screen": "/films pag-last", "issues": ["TMDB returns 422 'Pages start at 1 and max at 500' when user clicks last (page=57287). UI surfaces the raw error text. Per spec this is OK (user wanted no cap), but consider a friendlier message: 'TMDB ne renvoie pas au-delà de la page 500.'"]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_monflix_api.py",
+    "/app/backend/tests/test_iter2_live_season.py",
+    "/app/backend/tests/test_iter3_account_admin.py",
+    "/app/backend/tests/test_iter4_tmdb_watchlist.py",
+    "/app/test_reports/pytest/iter5_results.xml"
+  ],
+  "action_items": [
+    "(Optional UX) Catch TMDB 422 'Invalid page' error in TmdbBrowsePage and display friendly French message instead of raw JSON.",
+    "(Carry-over iter4) Investigate TmdbDetailMoviePage MediaActionModal not showing support-unlocked strip (now moot since SupportGate has no persistence — strip concept removed).",
+    "(Carry-over iter2/3) Fix EpisodeSelector season-select '<span> child of <option>' React hydration warning.",
+    "(Carry-over iter3) Add missing data-testids: account-hero, ma-liste, admin-catalog wrapper, account-settings wrapper.",
+    "(Polish) Consider tablet 768px films grid switching from 5 → 3-4 columns for more comfortable touch targets."
+  ],
+  "critical_code_review_comments": [
+    "SupportGate.jsx is now stateless across mounts — useState(false) reset on each new modal mount. Behavior correct, but the 'track support_clicked' POST happens every single click now (user could click 100 times in a session and spam /account/track). Consider client-side dedupe or backend rate-limit.",
+    "Pagination.jsx safeTotal = totalPages with no cap means clicking pag-last on TMDB Popular sends page=57287 to /api/tmdb/popular/movie which returns 422. Frontend handles the error but UX is harsh — recommend a soft cap at TMDB's real 500 page limit OR a friendly error catch.",
+    "LivePage.jsx PlayerModal wraps iframe in <SupportGate> — confirmed working. Note: SupportGate's onUnlock prop is not provided here, only relies on internal state — correct per spec (per-instance unlock only).",
+    "TmdbCard.jsx: entire card is now a single <Link>. No quick-action buttons. data-testid still includes mt+id but no -watch- / -download- variants — backward-incompatible with prior tests but aligned with iter 5 spec.",
+    "App.js: <Footer /> import removed from Layout — confirmed; however /app/frontend/src/components/Footer.jsx file still exists on disk (orphan). Safe to delete or leave dormant.",
+    "App.css: responsive media queries verified at <=900px (tablet/mobile general) and <=700px (deep mobile) — overflow-x:hidden enforced. No horizontal scroll detected on any tested viewport."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (69/69)", "frontend": "100% — all 9 iteration-5 spec items verified"},
+  "test_credentials": "admin@monflix.com / MonflixAdmin2026! verified",
+  "seed_data_creation": "None — pure UI verification + backend regression",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 5 polish fully verified. KEY behavioral change: SupportGate is now stateless across mounts — localStorage key 'monflix_support_unlock_until' is NEVER set anymore. Future tests MUST NOT assume persistence. To test the gate: clear localStorage (optional now since key isn't written), open any modal that triggers SupportGate (TmdbCard/detail watch, TmdbCard detail download, Live channel card, Live match after stream-picker), assert [data-testid='support-gate'] visible + iframes=0, click [data-testid='support-unlock-btn'], assert iframes=1 + gate gone. Reopening same modal MUST show gate again. Affiliate URL opens via window.open (stub it in tests: page.evaluate('window.open = ()=>null')). TmdbCard no longer has tmdb-card-watch-/tmdb-card-download- testids — only tmdb-card-{mt}-{id} (the whole Link). Pagination total = real TMDB total (e.g. 57287 for popular movies); clicking pag-last DOES emit a 422 from TMDB — UI shows raw error. Footer fully removed: no data-testid='footer' on any route. Backend test suite (69 tests across 4 files) is the regression source-of-truth. Run with `cd /app && set -a && source backend/.env && set +a && python -m pytest backend/tests/ -v`.",
+  "rca of the issue": "No bugs found. SupportGate no-persistence behavior verified via DOM (gate re-mounts each modal open) and localStorage inspection (key remains null after multiple clicks). The carry-over 'support-unlocked strip not shown' note from iter 4 is now obsolete by design — the strip is no longer needed since unlock is per-instance only. The only minor UX residual is TMDB's 422 error surfacing when pag-last is clicked on /films (TMDB hard-caps at 500 pages internally); this is consistent with the user's request to remove the UI cap and is acceptable. All responsive viewports verified: zero horizontal overflow on mobile 390px across 5 critical pages."
+}

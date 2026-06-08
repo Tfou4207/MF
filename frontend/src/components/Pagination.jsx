@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-r
 export default function Pagination({ page, totalPages, onChange }) {
   if (!totalPages || totalPages <= 1) return null;
 
-  const safeTotal = Math.min(totalPages, 500); // TMDB hard-caps page at 500
+  const safeTotal = totalPages; // no artificial cap
   const go = (p) => {
     const np = Math.max(1, Math.min(safeTotal, p));
     if (np !== page) onChange(np);

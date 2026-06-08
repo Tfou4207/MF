@@ -6,7 +6,6 @@ import { AuthProvider, useAuth } from "./lib/auth";
 import { ToastProvider } from "./lib/toast";
 
 import Navbar from "./components/Navbar";
-import Footer from "./components/Footer";
 
 import HomePage from "./pages/HomePage";
 import TmdbBrowsePage from "./pages/TmdbBrowsePage";
@@ -50,7 +49,6 @@ function Layout({ children }) {
     <>
       <Navbar />
       {children}
-      <Footer />
     </>
   );
 }

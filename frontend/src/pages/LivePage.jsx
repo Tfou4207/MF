@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Search, X, Play, Radio, Trophy, Globe2, Calendar, Activity } from "lucide-react";
 import api, { formatApiError } from "../lib/api";
+import SupportGate from "../components/SupportGate";
 
 const TABS = [
   { key: "channels", label: "Chaînes TV", icon: Radio },
@@ -31,15 +32,19 @@ function PlayerModal({ embed, title, onClose }) {
             <X size={18} />
           </button>
         </div>
-        <div className="live-modal-player">
-          <iframe
-            src={embed}
-            title={title}
-            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-            allowFullScreen
-            frameBorder="0"
-            referrerPolicy="origin"
-          />
+        <div style={{ padding: 20 }}>
+          <SupportGate title="Pour regarder cette chaîne">
+            <div className="live-modal-player" style={{ borderRadius: 12, overflow: "hidden" }}>
+              <iframe
+                src={embed}
+                title={title}
+                allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+                allowFullScreen
+                frameBorder="0"
+                referrerPolicy="origin"
+              />
+            </div>
+          </SupportGate>
         </div>
       </div>
     </div>
