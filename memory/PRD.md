@@ -110,3 +110,27 @@ After clarification:
 ### Test Results (iteration_3.json)
 - Backend: **58/58 cumulative (21 new + 37 carry-over) ✅**
 - Frontend: **~95%** — all functional flows pass
+
+## Iteration 4 — Jan 2026 (TMDB Browse + MediaActionModal)
+### Added
+- ✅ **Full TMDB catalog browse** — `/films` (1.14M+ films), `/series`, `/animes` (270+ pages) all driven directly from TMDB
+  - Pagination with first/prev/next/last + page jump (cap 500 = TMDB limit)
+  - Categories: Populaires / Mieux notés / À l'affiche / Tendances (movies+tv) — Populaires/Mieux notés/Récents (anime)
+  - Genre filter, debounced search across TMDB
+  - 1,145,729 movies + 273,886 series + 6,725 anime accessible
+- ✅ **TMDB detail pages** (no Mongo dependency required):
+  - `/tmdb/movie/:id` — backdrop hero, poster, cast (8), trailers (YouTube embeds), similar
+  - `/tmdb/tv/:id` — same + seasons grid
+  - `/tmdb/tv/:id/season/:n` — episode list with thumbnails + Watch/Download per episode
+  - `/tmdb/anime/:id` — uses TV layout with "Animé" branding
+- ✅ **MediaActionModal** — single source for Regarder/Télécharger:
+  - Modal overlay with title + subtitle
+  - Wraps **SupportGate** (affiliate gate)
+  - On unlock: wwembed iframe + "Ouvrir nouvel onglet" + "Télécharger" links
+  - Reused on TmdbCard (movie), TmdbDetailMoviePage, TmdbDetailSeasonPage
+- ✅ **Watchlist auto-create from TMDB** — `POST /api/watchlist {tmdb_id, media_type, title, ...}` now auto-creates the catalog row and adds to watchlist in one shot (idempotent)
+- ✅ Backend endpoints: `/api/tmdb/anime/list`, `/api/tmdb/now_playing`, extended `/api/watchlist` POST
+
+### Test Results (iteration_4.json)
+- Backend: **69/69 cumulative (11 new + 58 carry-over) ✅**
+- Frontend: **~95%** — all functional flows pass
