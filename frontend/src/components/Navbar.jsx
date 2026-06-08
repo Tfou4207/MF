@@ -38,7 +38,7 @@ export default function Navbar() {
         <li><NavLink to="/series" onClick={() => setOpen(false)} data-testid="nav-series">Séries</NavLink></li>
         <li><NavLink to="/animes" onClick={() => setOpen(false)} data-testid="nav-animes">Animés</NavLink></li>
         <li><NavLink to="/live" onClick={() => setOpen(false)} data-testid="nav-live">TV en direct</NavLink></li>
-        {user && user.id && <li><NavLink to="/account?tab=watchlist" onClick={() => setOpen(false)} data-testid="nav-watchlist">Ma liste</NavLink></li>}
+        {user && user.id && <li><NavLink to="/account?tab=watchlist" onClick={() => setOpen(false)} data-testid="nav-watchlist" className="ma-liste-link">Ma liste</NavLink></li>}
         {user && user.is_admin && <li><NavLink to="/admin" onClick={() => setOpen(false)} data-testid="nav-admin">Admin</NavLink></li>}
       </ul>
 

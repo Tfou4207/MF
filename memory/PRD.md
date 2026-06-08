@@ -84,3 +84,29 @@ After clarification:
 ### Known minor items (non-blocking)
 - 9700+ channels rendered without virtualization → could optimize with react-window for low-end devices
 - LiveWatch in-memory cache is 60s, single-worker only
+
+## Iteration 3 — Jan 2026
+### Added
+- ✅ **Episode selector moved to series detail page** (`/title/:id`). Each episode card is a `Link` to `/watch/:id?s=X&e=Y`. The WatchPage no longer has the selector — clean focused player.
+- ✅ **Full user dashboard `/account`** restored matching original PHP design:
+  - Hero with avatar/username/email/badges (Membre, Administrateur)
+  - 4 stat cards: Demandes, Acceptées, Watchlist, Non lues (polled every 30s)
+  - 5 tabs: **Notifications**, **Mes demandes**, **Watchlist**, **Activité**, **Paramètres**
+  - Settings sub-sections: Mon compte, Préférences notifications (4 toggles), Sécurité (change password), Zone dangereuse (delete account)
+- ✅ **Admin dashboard enhanced** — 5 tabs:
+  - **Catalogue** (TMDB autocomplete + CRUD)
+  - **Demandes** (status filters, accept/reject/in_review + reply text → notifies user automatically)
+  - **Utilisateurs** (list, promote/demote admin, delete)
+  - **Diffusion** (broadcast notification to all users)
+  - **Activité** (journal of all user activity)
+- ✅ **SupportGate** — Required affiliate-click gate before ANY streaming or download iframe loads:
+  - Locked: shows "Pour lancer la lecture" panel with `Lock` icon + explanation + "Soutenir & débloquer le lecteur" button
+  - On click: opens affiliate URL `https://www.effectivecpmnetwork.com/be5g01549?key=6e1af5602b6e696c58c911d1f5cbfcc6` in new tab, sets `monflix_support_unlock_until` in localStorage for 6h, unlocks iframe
+  - Green strip shown when unlocked with remaining time countdown
+  - Persists across reloads (until 6h expires)
+- ✅ **Notif bell** in navbar with unread badge (polled)
+- ✅ **Backend endpoints added**: /account/profile, /password, /prefs, /stats, /requests, /activity, /track, DELETE /account, /notifications + /read-all + /:id/read, /admin/users/:id/role, DELETE /admin/users/:id, /admin/requests/:id, /admin/notifications (broadcast), /admin/activity
+
+### Test Results (iteration_3.json)
+- Backend: **58/58 cumulative (21 new + 37 carry-over) ✅**
+- Frontend: **~95%** — all functional flows pass

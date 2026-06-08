@@ -462,7 +462,7 @@ export default function AccountPage() {
   return (
     <div className="page" data-testid="account-page">
       <div className="account-wrap">
-        <div className="account-hero">
+        <div className="account-hero" data-testid="account-hero">
           <div className="avatar-big">
             {user.avatar ? <img src={user.avatar} alt={user.username} /> : initials}
           </div>
@@ -517,7 +517,11 @@ export default function AccountPage() {
         {tab === "requests" && <RequestsTab />}
         {tab === "watchlist"&& <WatchlistTab />}
         {tab === "activity" && <ActivityTab />}
-        {tab === "settings" && <SettingsTab />}
+        {tab === "settings" && (
+          <div data-testid="account-settings">
+            <SettingsTab />
+          </div>
+        )}
       </div>
     </div>
   );
