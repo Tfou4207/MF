@@ -541,6 +541,316 @@ async def admin_users():
     cur = db.users.find({}).sort("created_at", -1).limit(500)
     return {"items": [user_to_dict(u) async for u in cur]}
 
+# ─────── ACCOUNT (profile, password, prefs, delete) ───────
+class ProfileUpdateIn(BaseModel):
+    username: Optional[str] = Field(None, min_length=2, max_length=40)
+    email: Optional[EmailStr] = None
+    avatar: Optional[str] = None  # URL
+
+class PasswordChangeIn(BaseModel):
+    old_password: str
+    new_password: str = Field(min_length=6, max_length=120)
+
+class PrefsUpdateIn(BaseModel):
+    notif_request_accepted: Optional[bool] = None
+    notif_request_rejected: Optional[bool] = None
+    notif_new_content: Optional[bool] = None
+    notif_announcements: Optional[bool] = None
+    disable_intro: Optional[bool] = None
+
+async def log_activity(user_id, action: str, meta: dict | None = None):
+    try:
+        await db.activity.insert_one({
+            "user_id": user_id,
+            "action": action,
+            "meta": meta or {},
+            "at": datetime.now(timezone.utc),
+        })
+    except Exception as e:
+        logger.warning(f"activity log fail: {e}")
+
+@api.put("/account/profile")
+async def update_profile(payload: ProfileUpdateIn, user: dict = Depends(get_current_user)):
+    upd = {}
+    if payload.username and payload.username.strip() != user.get("username"):
+        uname = payload.username.strip()
+        existing = await db.users.find_one({"username_lower": uname.lower(), "_id": {"$ne": user["_id"]}})
+        if existing:
+            raise HTTPException(status_code=400, detail="Ce pseudo est déjà pris")
+        upd["username"] = uname
+        upd["username_lower"] = uname.lower()
+    if payload.email and payload.email.lower() != user.get("email"):
+        email = payload.email.lower().strip()
+        existing = await db.users.find_one({"email": email, "_id": {"$ne": user["_id"]}})
+        if existing:
+            raise HTTPException(status_code=400, detail="Email déjà utilisé")
+        upd["email"] = email
+    if payload.avatar is not None:
+        upd["avatar"] = payload.avatar.strip() or None
+
+    if upd:
+        await db.users.update_one({"_id": user["_id"]}, {"$set": upd})
+        await log_activity(user["_id"], "profile_updated", {"fields": list(upd.keys())})
+    fresh = await db.users.find_one({"_id": user["_id"]})
+    return user_to_dict(fresh)
+
+@api.post("/account/password")
+async def change_password(payload: PasswordChangeIn, user: dict = Depends(get_current_user)):
+    if not verify_password(payload.old_password, user["password_hash"]):
+        raise HTTPException(status_code=400, detail="Mot de passe actuel incorrect")
+    await db.users.update_one(
+        {"_id": user["_id"]},
+        {"$set": {"password_hash": hash_password(payload.new_password)}}
+    )
+    await log_activity(user["_id"], "password_changed")
+    return {"ok": True}
+
+@api.get("/account/prefs")
+async def get_prefs(user: dict = Depends(get_current_user)):
+    p = await db.prefs.find_one({"user_id": user["_id"]}) or {}
+    return {
+        "notif_request_accepted": p.get("notif_request_accepted", True),
+        "notif_request_rejected": p.get("notif_request_rejected", True),
+        "notif_new_content":      p.get("notif_new_content", True),
+        "notif_announcements":    p.get("notif_announcements", True),
+        "disable_intro":          p.get("disable_intro", False),
+    }
+
+@api.put("/account/prefs")
+async def update_prefs(payload: PrefsUpdateIn, user: dict = Depends(get_current_user)):
+    upd = {k: v for k, v in payload.model_dump(exclude_none=True).items()}
+    if not upd:
+        return await get_prefs(user)
+    await db.prefs.update_one(
+        {"user_id": user["_id"]},
+        {"$set": {"user_id": user["_id"], **upd}},
+        upsert=True,
+    )
+    return await get_prefs(user)
+
+@api.delete("/account")
+async def delete_account(user: dict = Depends(get_current_user)):
+    uid = user["_id"]
+    await db.watchlist.delete_many({"user_id": uid})
+    await db.notifications.delete_many({"user_id": uid})
+    await db.activity.delete_many({"user_id": uid})
+    await db.prefs.delete_many({"user_id": uid})
+    await db.requests.update_many({"user_id": uid}, {"$set": {"user_id": None, "username": "[supprimé]"}})
+    await db.users.delete_one({"_id": uid})
+    return {"ok": True}
+
+@api.get("/account/stats")
+async def my_stats(user: dict = Depends(get_current_user)):
+    req_total = await db.requests.count_documents({"user_id": user["_id"]})
+    req_done = await db.requests.count_documents({"user_id": user["_id"], "status": "done"})
+    req_pending = await db.requests.count_documents({"user_id": user["_id"], "status": "pending"})
+    wl_count = await db.watchlist.count_documents({"user_id": user["_id"]})
+    unread = await db.notifications.count_documents({"user_id": user["_id"], "read": False})
+    return {
+        "requests_total": req_total,
+        "requests_done": req_done,
+        "requests_pending": req_pending,
+        "watchlist": wl_count,
+        "unread_notifications": unread,
+    }
+
+@api.get("/account/requests")
+async def my_requests(user: dict = Depends(get_current_user)):
+    cur = db.requests.find({"user_id": user["_id"]}).sort("created_at", -1).limit(200)
+    items = []
+    async for r in cur:
+        items.append({
+            "id": str(r["_id"]),
+            "title": r.get("title"),
+            "media_type": r.get("media_type"),
+            "year": r.get("year"),
+            "note": r.get("note"),
+            "status": r.get("status", "pending"),
+            "admin_reply": r.get("admin_reply"),
+            "created_at": r.get("created_at").isoformat() if r.get("created_at") else None,
+        })
+    return {"items": items}
+
+# ─────── NOTIFICATIONS ───────
+@api.get("/notifications")
+async def list_notifications(user: dict = Depends(get_current_user)):
+    cur = db.notifications.find({"user_id": user["_id"]}).sort("at", -1).limit(100)
+    items = []
+    async for n in cur:
+        items.append({
+            "id": str(n["_id"]),
+            "type": n.get("type", "info"),
+            "title": n.get("title"),
+            "message": n.get("message"),
+            "link": n.get("link"),
+            "read": bool(n.get("read", False)),
+            "at": n.get("at").isoformat() if n.get("at") else None,
+        })
+    return {"items": items, "unread": sum(1 for x in items if not x["read"])}
+
+@api.post("/notifications/read-all")
+async def mark_all_read(user: dict = Depends(get_current_user)):
+    r = await db.notifications.update_many({"user_id": user["_id"], "read": False}, {"$set": {"read": True}})
+    return {"updated": r.modified_count}
+
+@api.post("/notifications/{notif_id}/read")
+async def mark_one_read(notif_id: str, user: dict = Depends(get_current_user)):
+    try:
+        oid = ObjectId(notif_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="ID invalide")
+    await db.notifications.update_one({"_id": oid, "user_id": user["_id"]}, {"$set": {"read": True}})
+    return {"ok": True}
+
+# ─────── ACTIVITY ───────
+@api.get("/account/activity")
+async def my_activity(user: dict = Depends(get_current_user)):
+    cur = db.activity.find({"user_id": user["_id"]}).sort("at", -1).limit(50)
+    items = []
+    async for a in cur:
+        items.append({
+            "id": str(a["_id"]),
+            "action": a.get("action"),
+            "meta": a.get("meta", {}),
+            "at": a.get("at").isoformat() if a.get("at") else None,
+        })
+    return {"items": items}
+
+class TrackIn(BaseModel):
+    action: str
+    meta: dict | None = None
+
+@api.post("/account/track")
+async def track_activity(payload: TrackIn, user: dict = Depends(get_current_user)):
+    await log_activity(user["_id"], payload.action, payload.meta)
+    return {"ok": True}
+
+# ─────── ADMIN: users/requests/notifications/activity ───────
+class AdminRequestUpdate(BaseModel):
+    status: str  # 'pending' | 'in_review' | 'done' | 'rejected'
+    admin_reply: Optional[str] = None
+
+class AdminNotificationIn(BaseModel):
+    user_id: Optional[str] = None  # None => broadcast to all
+    type: str = "info"
+    title: str
+    message: str
+    link: Optional[str] = None
+
+@api.put("/admin/users/{user_id}/role", dependencies=[Depends(require_admin)])
+async def admin_set_role(user_id: str, is_admin: bool):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="ID invalide")
+    r = await db.users.update_one({"_id": oid}, {"$set": {"is_admin": is_admin}})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+    return {"ok": True}
+
+@api.delete("/admin/users/{user_id}", dependencies=[Depends(require_admin)])
+async def admin_delete_user(user_id: str, current_admin: dict = Depends(require_admin)):
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="ID invalide")
+    if oid == current_admin["_id"]:
+        raise HTTPException(status_code=400, detail="Vous ne pouvez pas supprimer votre propre compte ici")
+    await db.watchlist.delete_many({"user_id": oid})
+    await db.notifications.delete_many({"user_id": oid})
+    await db.activity.delete_many({"user_id": oid})
+    await db.prefs.delete_many({"user_id": oid})
+    await db.requests.update_many({"user_id": oid}, {"$set": {"user_id": None, "username": "[supprimé]"}})
+    r = await db.users.delete_one({"_id": oid})
+    if r.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+    return {"ok": True}
+
+@api.put("/admin/requests/{req_id}", dependencies=[Depends(require_admin)])
+async def admin_update_request(req_id: str, payload: AdminRequestUpdate):
+    try:
+        oid = ObjectId(req_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="ID invalide")
+    if payload.status not in ("pending", "in_review", "done", "rejected"):
+        raise HTTPException(status_code=400, detail="Statut invalide")
+    upd = {"status": payload.status}
+    if payload.admin_reply is not None:
+        upd["admin_reply"] = payload.admin_reply
+    r = await db.requests.update_one({"_id": oid}, {"$set": upd})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Demande introuvable")
+    # Notify the user
+    req = await db.requests.find_one({"_id": oid})
+    if req and req.get("user_id"):
+        notif_type = "request_accepted" if payload.status == "done" else "request_rejected" if payload.status == "rejected" else "info"
+        title_map = {"done": "Demande acceptée", "rejected": "Demande refusée", "in_review": "Demande en cours d'examen", "pending": "Demande mise à jour"}
+        await db.notifications.insert_one({
+            "user_id": req["user_id"],
+            "type": notif_type,
+            "title": title_map.get(payload.status, "Mise à jour de demande"),
+            "message": f"{req.get('title')} — {payload.admin_reply or 'Statut mis à jour'}",
+            "link": "/account",
+            "read": False,
+            "at": datetime.now(timezone.utc),
+        })
+    return {"ok": True}
+
+@api.post("/admin/notifications", dependencies=[Depends(require_admin)])
+async def admin_send_notification(payload: AdminNotificationIn):
+    if payload.user_id:
+        try:
+            uid = ObjectId(payload.user_id)
+        except Exception:
+            raise HTTPException(status_code=400, detail="user_id invalide")
+        await db.notifications.insert_one({
+            "user_id": uid,
+            "type": payload.type,
+            "title": payload.title,
+            "message": payload.message,
+            "link": payload.link,
+            "read": False,
+            "at": datetime.now(timezone.utc),
+        })
+        return {"ok": True, "broadcast": False}
+    # Broadcast
+    docs = []
+    now = datetime.now(timezone.utc)
+    async for u in db.users.find({}, {"_id": 1}):
+        docs.append({
+            "user_id": u["_id"],
+            "type": payload.type,
+            "title": payload.title,
+            "message": payload.message,
+            "link": payload.link,
+            "read": False,
+            "at": now,
+        })
+    if docs:
+        await db.notifications.insert_many(docs)
+    return {"ok": True, "broadcast": True, "sent": len(docs)}
+
+@api.get("/admin/activity", dependencies=[Depends(require_admin)])
+async def admin_activity(limit: int = 100):
+    cur = db.activity.find({}).sort("at", -1).limit(min(limit, 500))
+    items = []
+    async for a in cur:
+        u = None
+        if a.get("user_id"):
+            usr = await db.users.find_one({"_id": a["user_id"]}, {"username": 1, "email": 1})
+            if usr:
+                u = {"id": str(usr["_id"]), "username": usr.get("username"), "email": usr.get("email")}
+        items.append({
+            "id": str(a["_id"]),
+            "user": u,
+            "action": a.get("action"),
+            "meta": a.get("meta", {}),
+            "at": a.get("at").isoformat() if a.get("at") else None,
+        })
+    return {"items": items}
+
+
+
 # ────────────────────────────────────────────────────────────────────
 # Startup: indexes + seed admin + seed demo data
 # ────────────────────────────────────────────────────────────────────

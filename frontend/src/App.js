@@ -12,7 +12,7 @@ import HomePage from "./pages/HomePage";
 import CatalogPage from "./pages/CatalogPage";
 import DetailPage from "./pages/DetailPage";
 import WatchPage from "./pages/WatchPage";
-import WatchlistPage from "./pages/WatchlistPage";
+import AccountPage from "./pages/AccountPage";
 import AdminPage from "./pages/AdminPage";
 import LivePage from "./pages/LivePage";
 import { LoginPage, RegisterPage } from "./pages/AuthPages";
@@ -66,7 +66,12 @@ function AppRoutes() {
       <Route path="/register" element={<Layout><RegisterPage /></Layout>} />
       <Route path="/watchlist" element={
         <ProtectedRoute>
-          <Layout><WatchlistPage /></Layout>
+          <Layout><AccountPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/account" element={
+        <ProtectedRoute>
+          <Layout><AccountPage /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/admin" element={
@@ -77,7 +82,7 @@ function AppRoutes() {
       <Route path="*" element={<Layout>
         <div className="empty-state" style={{ minHeight: "60vh", paddingTop: 120 }} data-testid="not-found">
           <h2>Page introuvable</h2>
-          <p>La page que vous recherchez n'existe pas.</p>
+          <p>La page que vous recherchez n&apos;existe pas.</p>
         </div>
       </Layout>} />
     </Routes>

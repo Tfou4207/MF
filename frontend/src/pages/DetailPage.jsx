@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import { Play, Plus, Check, Star, ArrowLeft, Clock } from "lucide-react";
+import { Play, Plus, Check, Star, ArrowLeft, Clock, Tv as TvIcon } from "lucide-react";
 import api, { formatApiError, tmdbImg } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useToast } from "../lib/toast";
+import EpisodeSelector from "../components/EpisodeSelector";
 
 export default function DetailPage() {
   const { id } = useParams();
@@ -58,6 +59,7 @@ export default function DetailPage() {
   const poster = item.poster_path ? tmdbImg(item.poster_path, "w500") : null;
   const year = item.release_date ? new Date(item.release_date).getFullYear() : "";
   const typeLabel = item.media_type === "tv" ? "Série" : item.media_type === "anime" ? "Animé" : "Film";
+  const isTv = item.media_type === "tv" || item.media_type === "anime";
 
   return (
     <div className="page" data-testid="detail-page">
@@ -96,13 +98,15 @@ export default function DetailPage() {
             )}
             <p className="detail-overview">{item.overview || "Aucune description disponible."}</p>
             <div className="detail-actions">
-              <button
-                className="btn-play"
-                onClick={() => navigate(`/watch/${item.id}`)}
-                data-testid="detail-play-btn"
-              >
-                <Play size={16} fill="currentColor" /> Regarder
-              </button>
+              {!isTv && (
+                <button
+                  className="btn-play"
+                  onClick={() => navigate(`/watch/${item.id}`)}
+                  data-testid="detail-play-btn"
+                >
+                  <Play size={16} fill="currentColor" /> Regarder
+                </button>
+              )}
               <button
                 className="btn-info"
                 onClick={toggleWatchlist}
@@ -115,6 +119,20 @@ export default function DetailPage() {
           </div>
         </div>
       </div>
+
+      {isTv && item.tmdb_id && (
+        <section className="detail-tv-section" data-testid="detail-tv-section">
+          <h2 className="detail-tv-title">
+            <TvIcon size={20} style={{ verticalAlign: "middle", marginRight: 10, color: "var(--accent)" }} />
+            Épisodes
+          </h2>
+          <EpisodeSelector
+            tmdbId={item.tmdb_id}
+            mediaId={item.id}
+            mediaType={item.media_type}
+          />
+        </section>
+      )}
     </div>
   );
 }

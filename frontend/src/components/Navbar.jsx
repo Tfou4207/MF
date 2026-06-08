@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Search, LogOut, Shield, Bookmark, Film, Tv, Sparkles } from "lucide-react";
+import { Search, LogOut, Sparkles, Bell, User } from "lucide-react";
 import { useAuth } from "../lib/auth";
+import api from "../lib/api";
 
 export default function Navbar() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -13,6 +15,18 @@ export default function Navbar() {
     window.addEventListener("resize", close);
     return () => window.removeEventListener("resize", close);
   }, []);
+
+  // Poll unread notifications
+  useEffect(() => {
+    if (!user || !user.id) {
+      setUnread(0);
+      return;
+    }
+    const load = () => api.get("/account/stats").then((r) => setUnread(r.data.unread_notifications || 0)).catch(() => {});
+    load();
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
+  }, [user]);
 
   return (
     <nav className="navbar" data-testid="navbar">
@@ -24,7 +38,7 @@ export default function Navbar() {
         <li><NavLink to="/series" onClick={() => setOpen(false)} data-testid="nav-series">Séries</NavLink></li>
         <li><NavLink to="/animes" onClick={() => setOpen(false)} data-testid="nav-animes">Animés</NavLink></li>
         <li><NavLink to="/live" onClick={() => setOpen(false)} data-testid="nav-live">TV en direct</NavLink></li>
-        {user && user.id && <li><NavLink to="/watchlist" onClick={() => setOpen(false)} data-testid="nav-watchlist">Ma liste</NavLink></li>}
+        {user && user.id && <li><NavLink to="/account?tab=watchlist" onClick={() => setOpen(false)} data-testid="nav-watchlist">Ma liste</NavLink></li>}
         {user && user.is_admin && <li><NavLink to="/admin" onClick={() => setOpen(false)} data-testid="nav-admin">Admin</NavLink></li>}
       </ul>
 
@@ -40,15 +54,28 @@ export default function Navbar() {
         </button>
 
         {user && user.id ? (
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <div className="user-chip" data-testid="user-chip">
-              <div className="user-chip-avatar">{(user.username || "U").slice(0, 1).toUpperCase()}</div>
+          <>
+            <button
+              onClick={() => navigate("/account?tab=notifs")}
+              className="notif-bell"
+              aria-label="Notifications"
+              data-testid="notif-bell"
+            >
+              <Bell size={16} />
+              {unread > 0 && <span className="notif-bell-badge">{unread > 9 ? "9+" : unread}</span>}
+            </button>
+            <Link to="/account" className="user-chip" data-testid="user-chip">
+              {user.avatar ? (
+                <img src={user.avatar} alt="" className="user-chip-avatar" style={{ objectFit: "cover" }} />
+              ) : (
+                <div className="user-chip-avatar">{(user.username || "U").slice(0, 1).toUpperCase()}</div>
+              )}
               <span style={{ maxWidth: 100, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.username}</span>
-            </div>
+            </Link>
             <button onClick={logout} className="btn-ghost" data-testid="logout-btn" aria-label="Déconnexion">
               <LogOut size={16} />
             </button>
-          </div>
+          </>
         ) : (
           <>
             <Link to="/login" className="btn-ghost" data-testid="login-link">Connexion</Link>

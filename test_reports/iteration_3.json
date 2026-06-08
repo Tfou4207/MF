@@ -1,0 +1,45 @@
+{
+  "summary": "Iteration 3 testing complete. Backend: 21/21 NEW tests pass (account stats/requests/prefs/profile/password/activity/delete, notifications, admin users/role/delete-self/requests/broadcast/activity). Full backend suite: 58/58 pass (no regressions). Frontend: ALL critical iter-3 flows verified — /account dashboard with 5 tabs + 4 stats + 4 settings sub-sections all render; pref toggle works; notif-bell + user-chip in navbar; /admin with admin-stats + 5 tabs (catalog/requests/users/broadcast/activity) all render; admin-users shows promote/demote/delete buttons; broadcast form has bcast-title/message/submit; Detail TV page shows detail-tv-section + season-select + 8 ep-cards (NO detail-play-btn on TV — correct); ep-card href = '/watch/{id}?s=1&e=1' and clicking navigates correctly; Detail Movie shows detail-play-btn correctly; SupportGate verified — gate visible on fresh load with iframe HIDDEN, clicking support-unlock-btn calls window.open with EXACT affiliate URL 'https://www.effectivecpmnetwork.com/be5g01549?key=6e1af5602b6e696c58c911d1f5cbfcc6' AND sets localStorage 'monflix_support_unlock_until' AND renders iframe with src 'https://wwembed.wavewatch.top/api/v1/streaming/ww-tv-220102-s1-e1' AND shows support-unlocked strip; reload persists unlock (no gate, iframe still shown); /watch/{tv_id} without s/e shows no-episode-selected banner.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AccountPage hero", "issue": "data-testid='account-hero' missing on the hero block (spec requires it). Functionally renders but selector absent.", "selector": "[data-testid='account-hero']", "priority": "LOW"},
+      {"component": "Navbar", "issue": "data-testid='ma-liste' missing on the 'MA LISTE' link (spec requires it for navigation test). Link is present and works but lacks the testid.", "selector": "[data-testid='ma-liste']", "priority": "LOW"},
+      {"component": "AdminPage catalog tab", "issue": "Section uses data-testid='admin-catalog-table' instead of 'admin-catalog' as spec requested. Functionality fine; rename for spec compliance.", "selector": "[data-testid='admin-catalog']", "priority": "LOW"},
+      {"component": "AccountPage settings tab", "issue": "No umbrella 'account-settings' data-testid (only the 4 sub-sections settings-profile / settings-notifs-prefs / settings-security / settings-danger exist). Sub-sections cover the spec, but spec expects an outer 'account-settings' wrapper.", "selector": "[data-testid='account-settings']", "priority": "LOW"},
+      {"component": "EpisodeSelector season <select>", "issue": "Carry-over from iter 2: React hydration warning 'In HTML, <span> cannot be a child of <option>' still emits on TV detail page (now moved to DetailPage). Cosmetic, not user-visible.", "selector": "[data-testid='season-select']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter3_account_admin.py",
+    "/app/backend/tests/test_iter2_live_season.py",
+    "/app/backend/tests/test_monflix_api.py",
+    "/app/test_reports/pytest/iter3_results.xml"
+  ],
+  "action_items": [
+    "Add data-testid='account-hero' on the hero block of AccountPage.jsx (currently page wrapper has 'account-page').",
+    "Add data-testid='ma-liste' to the 'MA LISTE' Link inside Navbar.jsx.",
+    "Rename admin-section testid 'admin-catalog-table' → 'admin-catalog' (or add 'admin-catalog' wrapper) for spec compliance.",
+    "Add a wrapper data-testid='account-settings' around the 4 settings sub-sections in AccountPage.jsx SettingsTab.",
+    "(Carry-over iter 2) Fix EpisodeSelector season-select hydration warning — option text contains a <span> from lucide-react icon or template literal returning JSX.",
+    "(Carry-over iter 2) Remove redundant `allowFullScreen` on player iframes since `allow` already covers it."
+  ],
+  "critical_code_review_comments": [
+    "server.py: @app.on_event('startup'/'shutdown') still deprecated (FastAPI lifespan). Carry-over.",
+    "server.py CORS: allow_origins=['*'] with allow_credentials=False is fine for Bearer-token-only flow, but cookies are still set with SameSite=None+Secure on login/register — frontend uses localStorage token so cookies are effectively unused. Either drop cookie setting or enable allow_credentials with explicit origin list.",
+    "admin_send_notification broadcast does a single insert_many but builds the docs list by streaming all users into memory — fine at this scale, but flag for future scaling.",
+    "DELETE /api/account: requests are kept with user_id=None and username='[supprimé]'. Good for admin audit, but no way to permanently purge if needed.",
+    "Activity log is written even on failed updates (only on success in current code). Good.",
+    "No rate-limit / brute-force lockout on /api/auth/login — JWT_SECRET strength + cookie SameSite=None means token theft risk if XSS exists; recommend adding rate limiter."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter3_account_admin.py"],
+  "success_rate": {"backend": "100% (21/21 new + 37/37 carry-over = 58/58)", "frontend": "~95% — all functional flows pass; only minor missing testids (account-hero, ma-liste, admin-catalog wrapper, account-settings wrapper) and one hydration warning carry-over"},
+  "test_credentials": "admin@monflix.com / MonflixAdmin2026! — verified working. Throwaway users created+deleted directly via motor (Turnstile cannot be bypassed via /api/auth/register).",
+  "seed_data_creation": "Throwaway user created/cleaned by fixture in test_iter3_account_admin.py (uses motor directly with bcrypt hashed password). Spider-Noir tmdb=220102 used as TV item; first movie from seed used. All test-created requests/notifications cleaned by DELETE /api/account at end of fixture.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iteration 3 fully verified. Backend test suite now has 3 files: test_monflix_api.py (27 iter1) + test_iter2_live_season.py (10 iter2) + test_iter3_account_admin.py (21 iter3) = 58 total. Run: `cd /app && set -a && source backend/.env && set +a && python -m pytest backend/tests/ -v`. The throwaway user fixture uses motor directly because registration requires Turnstile. SupportGate verified — affiliate URL opens via window.open (not href), localStorage key 'monflix_support_unlock_until' stores epoch ms for 6h. Iframe src format confirmed: ww-tv-{tmdb_id}-s{n}-e{n} for TV episodes. Minor testid renames are the only outstanding items.",
+  "rca of the issue": "No bugs found. The 4 missing/renamed data-testids are cosmetic spec deviations — functionality is intact. Main agent should either (a) rename existing testids to match spec, or (b) leave as-is since the underlying flows pass with current selectors."
+}

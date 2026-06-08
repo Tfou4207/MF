@@ -317,26 +317,155 @@ function CatalogTable({ refreshKey, onChanged }) {
 
 function RequestsSection() {
   const [items, setItems] = useState([]);
+  const [filter, setFilter] = useState("all");
+  const [busy, setBusy] = useState(null);
   const toast = useToast();
-  useEffect(() => {
-    api.get("/requests").then((r) => setItems(r.data.items || [])).catch((e) => toast.error(formatApiError(e)));
-  }, []);
-  if (items.length === 0) return null;
+  const load = () => api.get("/requests").then((r) => setItems(r.data.items || [])).catch((e) => toast.error(formatApiError(e)));
+  useEffect(() => { load(); }, []);
+
+  const updateRequest = async (id, status, admin_reply) => {
+    setBusy(id);
+    try {
+      await api.put(`/admin/requests/${id}`, { status, admin_reply });
+      toast.success("Demande mise à jour, utilisateur notifié");
+      load();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(null); }
+  };
+
+  const filtered = items.filter((r) => filter === "all" ? true : r.status === filter);
+
   return (
     <div className="admin-section" data-testid="admin-requests">
-      <h2 className="admin-section-title">Demandes utilisateurs ({items.length})</h2>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18, flexWrap: "wrap", gap: 10 }}>
+        <h2 className="admin-section-title" style={{ margin: 0 }}>Demandes utilisateurs ({items.length})</h2>
+        <div style={{ display: "flex", gap: 6 }}>
+          {[
+            { v: "all", l: "Toutes" },
+            { v: "pending", l: "En attente" },
+            { v: "in_review", l: "En cours" },
+            { v: "done", l: "Acceptées" },
+            { v: "rejected", l: "Refusées" },
+          ].map((f) => (
+            <button key={f.v} className={`filter-chip ${filter === f.v ? "active" : ""}`} onClick={() => setFilter(f.v)} data-testid={`req-filter-${f.v}`}>{f.l}</button>
+          ))}
+        </div>
+      </div>
+      {filtered.length === 0 ? (
+        <div style={{ color: "var(--muted)", padding: 24, textAlign: "center" }}>Aucune demande</div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {filtered.map((r) => (
+            <AdminRequestRow key={r.id} r={r} busy={busy === r.id} onUpdate={updateRequest} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdminRequestRow({ r, busy, onUpdate }) {
+  const [reply, setReply] = useState(r.admin_reply || "");
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12, padding: 14 }} data-testid={`request-row-${r.id}`}>
+      <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <div style={{ flex: 1, minWidth: 200 }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <strong>{r.title}</strong>
+            <span className={`status-pill status-${r.status || "pending"}`}>
+              {r.status === "done" ? "Acceptée" : r.status === "rejected" ? "Refusée" : r.status === "in_review" ? "En cours" : "En attente"}
+            </span>
+            <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>
+              {r.media_type === "tv" ? "Série" : r.media_type === "anime" ? "Animé" : "Film"}{r.year ? ` · ${r.year}` : ""}
+            </span>
+          </div>
+          {r.note && <div style={{ color: "var(--muted)", fontSize: ".82rem", marginTop: 6 }}>{r.note}</div>}
+          <div style={{ fontSize: ".72rem", color: "var(--muted)", marginTop: 6 }}>
+            Par {r.username || "—"} · {r.created_at ? new Date(r.created_at).toLocaleDateString("fr-FR") : ""}
+          </div>
+        </div>
+        <button className="row-btn" onClick={() => setOpen(!open)} data-testid={`req-toggle-${r.id}`}>{open ? "Fermer" : "Gérer"}</button>
+      </div>
+      {open && (
+        <div style={{ borderTop: "1px solid var(--border)", marginTop: 14, paddingTop: 14, display: "grid", gap: 10 }}>
+          <textarea
+            className="field-input"
+            placeholder="Réponse à l'utilisateur (optionnel)"
+            rows={2}
+            value={reply}
+            onChange={(e) => setReply(e.target.value)}
+            data-testid={`req-reply-${r.id}`}
+          />
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button className="btn-submit" style={{ margin: 0, flex: 1, minWidth: 120 }} onClick={() => onUpdate(r.id, "done", reply)} disabled={busy} data-testid={`req-accept-${r.id}`}>Accepter</button>
+            <button className="btn-ghost" onClick={() => onUpdate(r.id, "in_review", reply)} disabled={busy} data-testid={`req-review-${r.id}`}>En cours</button>
+            <button className="btn-danger" onClick={() => onUpdate(r.id, "rejected", reply)} disabled={busy} data-testid={`req-reject-${r.id}`}>Refuser</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UsersSection({ currentUser, onChanged }) {
+  const [items, setItems] = useState([]);
+  const [busy, setBusy] = useState(null);
+  const toast = useToast();
+  const load = () => api.get("/admin/users").then((r) => setItems(r.data.items || [])).catch((e) => toast.error(formatApiError(e)));
+  useEffect(() => { load(); }, []);
+
+  const setRole = async (u, is_admin) => {
+    setBusy(u.id);
+    try {
+      await api.put(`/admin/users/${u.id}/role?is_admin=${is_admin}`);
+      toast.success(`${u.username} ${is_admin ? "promu admin" : "rétrogradé"}`);
+      load();
+      onChanged?.();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(null); }
+  };
+
+  const removeUser = async (u) => {
+    if (!window.confirm(`Supprimer ${u.username} (${u.email}) ? Cette action est irréversible.`)) return;
+    setBusy(u.id);
+    try {
+      await api.delete(`/admin/users/${u.id}`);
+      toast.success("Utilisateur supprimé");
+      load();
+      onChanged?.();
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(null); }
+  };
+
+  return (
+    <div className="admin-section" data-testid="admin-users">
+      <h2 className="admin-section-title">Utilisateurs ({items.length})</h2>
       <div style={{ overflowX: "auto" }}>
         <table className="catalog-table">
-          <thead><tr><th>Titre</th><th>Type</th><th>Année</th><th>Note</th><th>Par</th><th>Date</th></tr></thead>
+          <thead><tr><th>Pseudo</th><th>Email</th><th>Rôle</th><th>Créé le</th><th>Actions</th></tr></thead>
           <tbody>
-            {items.map((r) => (
-              <tr key={r.id} data-testid={`request-row-${r.id}`}>
-                <td>{r.title}</td>
-                <td>{r.media_type === "tv" ? "Série" : r.media_type === "anime" ? "Animé" : "Film"}</td>
-                <td>{r.year || "—"}</td>
-                <td style={{ maxWidth: 280, color: "var(--muted)", fontSize: ".82rem" }}>{r.note || "—"}</td>
-                <td>{r.username || "—"}</td>
-                <td style={{ fontSize: ".78rem", color: "var(--muted)" }}>{r.created_at ? new Date(r.created_at).toLocaleDateString("fr-FR") : "—"}</td>
+            {items.map((u) => (
+              <tr key={u.id} data-testid={`user-row-${u.id}`}>
+                <td><strong>{u.username}</strong></td>
+                <td style={{ color: "var(--muted)" }}>{u.email}</td>
+                <td>
+                  {u.is_admin ? <span className="status-pill status-done">Admin</span> : <span className="status-pill" style={{ background: "rgba(255,255,255,0.06)", color: "var(--muted)" }}>Membre</span>}
+                </td>
+                <td style={{ fontSize: ".78rem", color: "var(--muted)" }}>{u.created_at ? new Date(u.created_at).toLocaleDateString("fr-FR") : "—"}</td>
+                <td>
+                  <div className="row-actions">
+                    {u.id !== currentUser.id && (
+                      u.is_admin ?
+                        <button className="row-btn" onClick={() => setRole(u, false)} disabled={busy === u.id} data-testid={`demote-${u.id}`}>Rétrograder</button>
+                        : <button className="row-btn" onClick={() => setRole(u, true)} disabled={busy === u.id} data-testid={`promote-${u.id}`}>Promouvoir admin</button>
+                    )}
+                    {u.id !== currentUser.id && (
+                      <button className="row-btn danger" onClick={() => removeUser(u)} disabled={busy === u.id} data-testid={`delete-user-${u.id}`}><Trash2 size={12} /></button>
+                    )}
+                    {u.id === currentUser.id && <span style={{ fontSize: ".72rem", color: "var(--muted)" }}>Vous</span>}
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -346,11 +475,71 @@ function RequestsSection() {
   );
 }
 
+function BroadcastSection() {
+  const [form, setForm] = useState({ title: "", message: "", link: "", type: "announcement" });
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await api.post("/admin/notifications", { ...form, user_id: null });
+      toast.success(`Diffusion envoyée à ${r.data.sent} utilisateurs`);
+      setForm({ title: "", message: "", link: "", type: "announcement" });
+    } catch (e) { toast.error(formatApiError(e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="admin-section" data-testid="admin-broadcast">
+      <h2 className="admin-section-title">Diffuser une notification</h2>
+      <form onSubmit={submit} style={{ display: "grid", gap: 12, maxWidth: 640 }}>
+        <input className="field-input" placeholder="Titre" required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} data-testid="bcast-title" />
+        <textarea className="field-input" placeholder="Message" rows={3} required value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} data-testid="bcast-message" />
+        <input className="field-input" placeholder="Lien (optionnel) ex: /films" value={form.link} onChange={(e) => setForm({ ...form, link: e.target.value })} data-testid="bcast-link" />
+        <button type="submit" className="btn-submit" disabled={busy} data-testid="bcast-submit">{busy ? "Envoi..." : "Envoyer à tous"}</button>
+      </form>
+    </div>
+  );
+}
+
+function ActivityLogSection() {
+  const [items, setItems] = useState([]);
+  useEffect(() => { api.get("/admin/activity?limit=100").then((r) => setItems(r.data.items || [])).catch(() => {}); }, []);
+  return (
+    <div className="admin-section" data-testid="admin-activity">
+      <h2 className="admin-section-title">Journal d&apos;activité ({items.length})</h2>
+      {items.length === 0 ? (
+        <div style={{ color: "var(--muted)", padding: 16 }}>Aucune activité enregistrée</div>
+      ) : (
+        <div style={{ maxHeight: 480, overflowY: "auto" }}>
+          {items.map((a) => (
+            <div key={a.id} style={{ display: "flex", gap: 12, padding: "10px 0", borderBottom: "1px solid var(--border)", fontSize: ".88rem" }}>
+              <div style={{ width: 160, color: "var(--muted)", fontSize: ".78rem" }}>{a.at ? new Date(a.at).toLocaleString("fr-FR") : "—"}</div>
+              <div style={{ minWidth: 140, color: "var(--text)" }}><strong>{a.user?.username || "—"}</strong></div>
+              <div style={{ flex: 1, color: "var(--muted)" }}>
+                <span style={{ color: "var(--accent)" }}>{a.action}</span>
+                {a.meta && Object.keys(a.meta).length > 0 && (
+                  <span style={{ fontSize: ".78rem", marginLeft: 8 }}>
+                    {Object.entries(a.meta).slice(0, 3).map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · ")}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [stats, setStats] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [tab, setTab] = useState("catalog");
 
   useEffect(() => {
     if (user === false || (user && !user.is_admin)) {
@@ -365,6 +554,14 @@ export default function AdminPage() {
   if (!user.is_admin) return null;
 
   const refresh = () => setRefreshKey((k) => k + 1);
+
+  const TABS = [
+    { key: "catalog", label: "Catalogue" },
+    { key: "requests", label: "Demandes" },
+    { key: "users", label: "Utilisateurs" },
+    { key: "broadcast", label: "Diffusion" },
+    { key: "activity", label: "Activité" },
+  ];
 
   return (
     <div className="page" data-testid="admin-page">
@@ -382,9 +579,29 @@ export default function AdminPage() {
           </div>
         )}
 
-        <AddMediaForm onAdded={refresh} />
-        <CatalogTable refreshKey={refreshKey} onChanged={loadStats} />
-        <RequestsSection />
+        <div className="account-tabs" style={{ marginBottom: 22 }}>
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              className={`account-tab ${tab === t.key ? "active" : ""}`}
+              onClick={() => setTab(t.key)}
+              data-testid={`admin-tab-${t.key}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "catalog" && (
+          <>
+            <AddMediaForm onAdded={refresh} />
+            <CatalogTable refreshKey={refreshKey} onChanged={loadStats} />
+          </>
+        )}
+        {tab === "requests"  && <RequestsSection />}
+        {tab === "users"     && <UsersSection currentUser={user} onChanged={loadStats} />}
+        {tab === "broadcast" && <BroadcastSection />}
+        {tab === "activity"  && <ActivityLogSection />}
       </div>
     </div>
   );

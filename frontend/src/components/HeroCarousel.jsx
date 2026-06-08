@@ -50,7 +50,7 @@ export default function HeroCarousel({ items }) {
                   <Play size={16} fill="currentColor" /> Regarder
                 </button>
                 <button className="btn-info" onClick={() => navigate(`/title/${it.id}`)} data-testid={`hero-info-${it.id}`}>
-                  <Info size={16} /> Plus d'infos
+                  <Info size={16} /> Plus d&apos;infos
                 </button>
               </div>
             </div>
