@@ -168,3 +168,25 @@ After clarification:
 ### Test Results (iteration_6.json)
 - Backend : **74/74 ✅** (5 nouveaux + 69 carry-over)
 - Frontend : **100% des 11 items spec validés**
+
+## Iteration 7 — Jan 2026 (Adult filter, Random, Chat)
+### Added
+- ✅ **Filtre adulte/18+** sur tous les endpoints LiveWatch (`/api/live/{channels,daddy,sports,football,bosstv}`) — supprime catégories et chaînes contenant `xxx`, `adult`, `18+`, `porn`, `erotic`, `sex` (case-insensitive). Aucune source 18+ visible côté utilisateur.
+- ✅ **Mode aléatoire** :
+  - Backend : `GET /api/random?type=movie|tv|null` retourne un titre TMDB random depuis le pool trending+popular avec lien direct vers la fiche
+  - Frontend : composant `<RandomPickButton>` (variants block + inline) avec bouton gradient animé "🎲 Surprise — Tirage au sort"
+  - Bannière dédiée sur l'accueil entre Films et Séries
+- ✅ **Chat en direct global** :
+  - Backend : `GET /api/chat`, `POST /api/chat` (rate-limit 2s/user), `DELETE /api/chat/{id}` admin
+  - Frontend : page `/chat` avec polling 4s, avatar utilisateur, badge admin, suppression admin, prompt connexion si anonyme. Lien "CHAT" dans la navbar
+- ✅ Bug timezone Motor/Mongo corrigé (testing agent) — chat rate-limit retourne désormais 429 au lieu de 500
+
+### Test Results (iteration_7.json)
+- Backend : **87/88 ✅** (1 skipped — non-admin DELETE 403 path bloqué par Turnstile)
+- Frontend : **100% des items spec validés**
+
+### Différé pour sessions futures (trop volumineux pour une session)
+- ⏳ Watch parties (sync vidéo multi-utilisateurs via WebSocket)
+- ⏳ Upload vidéo admin chunked
+- ⏳ Multi-profils par compte (style Netflix)
+- ⏳ Reset password (nécessite SMTP — choisi NON par l'utilisateur initialement)
