@@ -64,7 +64,7 @@ export default function TmdbDetailTvPage({ asAnime = false }) {
     } catch (e) { toast.error(formatApiError(e)); }
   };
 
-  if (err) return <div className="page"><div className="empty-state"><h2>Erreur</h2><p>{err}</p></div></div>;
+  if (err) return <div className="page"><div className="empty-state"><h2>Contenu introuvable</h2><p>Cette série/animé n&apos;est pas disponible sur TMDB.</p></div></div>;
   if (!data) return <div className="page"><div className="loading-screen"><div className="spinner" /></div></div>;
 
   const bg = data.backdrop_path ? tmdbImg(data.backdrop_path, "original") : (data.poster_path ? tmdbImg(data.poster_path, "w1280") : null);

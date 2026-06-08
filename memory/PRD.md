@@ -157,3 +157,14 @@ After clarification:
 ### Test Results (iteration_5.json)
 - Backend : **69/69 ✅** (régression sans changement)
 - Frontend : **100% des 9 items spec validés** sur desktop 1920px, tablette 768px, mobile 390px — zéro overflow horizontal, iframes responsive
+
+## Iteration 6 — Jan 2026 (Performance + Branding)
+### Changes
+- ✅ **Live TV pagination** : 48 chaînes par page côté client (réduction de **9720 → 48 DOM nodes**, chargement **2.97s** au lieu de plusieurs secondes de freeze). Filtres et changement d'onglet réinitialisent à page 1.
+- ✅ **Hero redesigné** : backdrop full-width, gradient vertical + radial accent, badge avec point pulsant, contenu en bas-gauche. Plus jamais "vide".
+- ✅ **Logo TMDB du titre** : nouveau champ `logo_path` dans `/api/tmdb/movie/:id` et `/tmdb/tv/:id` (priorité fr → en → null), affiché dans le hero + dans les fiches détail (film et série). Fallback au texte si pas de logo. Catalog featured items enrichis lazy + persistés en MongoDB.
+- ✅ Messages d'erreur en français pour les fiches TMDB introuvables
+
+### Test Results (iteration_6.json)
+- Backend : **74/74 ✅** (5 nouveaux + 69 carry-over)
+- Frontend : **100% des 11 items spec validés**
