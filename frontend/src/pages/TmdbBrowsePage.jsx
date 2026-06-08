@@ -61,7 +61,15 @@ export default function TmdbBrowsePage({ type, eyebrow, title }) {
       const sep = catDef.endpoint.includes("?") ? "&" : "?";
       promise = api.get(`${catDef.endpoint}${sep}page=${page}`);
     }
-    promise.then((r) => setData(r.data)).catch((e) => setErr(formatApiError(e)));
+    promise.then((r) => setData(r.data)).catch((e) => {
+      const msg = formatApiError(e);
+      // TMDB hard-caps at page 500. Friendly message.
+      if (msg && (msg.includes("Invalid page") || msg.includes("max at 500") || msg.includes("max of 500"))) {
+        setErr("Cette page n'est pas disponible sur TMDB (limite à 500 pages par catégorie). Essayez une autre catégorie ou affinez la recherche.");
+      } else {
+        setErr(msg);
+      }
+    });
   }, [type, cat, page, q, genreId, cats]);
 
   const items = useMemo(() => {

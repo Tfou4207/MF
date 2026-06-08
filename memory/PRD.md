@@ -134,3 +134,26 @@ After clarification:
 ### Test Results (iteration_4.json)
 - Backend: **69/69 cumulative (11 new + 58 carry-over) ✅**
 - Frontend: **~95%** — all functional flows pass
+
+## Iteration 5 — Jan 2026 (Polish: pub partout / pas de timer / responsive)
+### Changes
+- ✅ **SupportGate sans persistance** — chaque clic sur Regarder/Télécharger redéclenche la pub. Plus de localStorage `monflix_support_unlock_until` (clé jamais écrite). Per-instance state uniquement.
+- ✅ **SupportGate sur Live TV** — chaque clic sur une chaîne (TV/DaddyTV/BossTV/Sports/Football) ouvre le PlayerModal avec la SupportGate avant l'iframe livewatch
+- ✅ **Boutons Regarder/Télécharger retirés des cartes TMDB** sur /films /series /animes — uniquement visibles sur les pages de détail. Carte = simple Link
+- ✅ **Limite 500 pages retirée** de la pagination — TMDB total réel affiché (57287 pour Films Populaires). Message d'erreur gracieux si TMDB rejette une page hors-limite
+- ✅ **Footer supprimé** entièrement (Layout sans <Footer />)
+- ✅ **Responsive 100%** — overhaul des media queries (<=900px et <=700px) :
+  - Navbar mobile : burger, user-chip compact, notif-bell réduite
+  - Hero mobile : mask vertical, contenu centré, actions stack column
+  - Cards-grid : 2-3 colonnes à 390px
+  - Detail page : poster centré 180px, actions full-width
+  - Modals : max-height 96vh + scroll vertical, max-width 100% sur mobile
+  - Support gate mobile : padding réduit, btn full-width
+  - Pagination : labels masqués, info wrap
+  - Live grid : 2 colonnes mobile
+  - Episode rows : stack vertical
+  - Iframes : aspect-ratio 16/9 maintenu sur tout viewport
+
+### Test Results (iteration_5.json)
+- Backend : **69/69 ✅** (régression sans changement)
+- Frontend : **100% des 9 items spec validés** sur desktop 1920px, tablette 768px, mobile 390px — zéro overflow horizontal, iframes responsive
