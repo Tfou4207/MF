@@ -1,0 +1,44 @@
+{
+  "summary": "Iteration 4 (TMDB browse + MediaActionModal + SupportGate persistence + Watchlist auto-create) — fully verified. Backend: 11/11 NEW tests pass + 58/58 previous = 69/69 total, no regressions. Frontend critical flows all green: /films loads browse-grid with 20 TMDB cards, pagination shows '195/1.1M+ résultats', pag-2/pag-3 increment URL, pag-first→page=1, pag-last→page=500, category filter URL ?cat=top_rated, search debounced with ?q=batman, genre select; MediaActionModal opens via tmdb-card-watch-{id} with SupportGate visible and iframe HIDDEN before unlock; clicking support-unlock-btn opens EXACT affiliate URL https://www.effectivecpmnetwork.com/be5g01549?key=6e1af5602b6e696c58c911d1f5cbfcc6 via window.open, then iframe appears with src https://wwembed.wavewatch.top/api/v1/streaming/ww-movie-{tmdb_id}, support-unlocked strip shows, localStorage 'monflix_support_unlock_until' set; download flow uses /download/ww-movie-{id}; /tmdb/movie/550 (Fight Club) tmdb-movie-detail with title/overview/genres + detail-cast (8 cast imgs) + detail-similar (9 imgs) + detail-trailers (1 yt iframe); detail-watchlist-btn toggles 'Ma liste' → 'Dans ma liste' for authed admin; /tmdb/tv/1399 (GoT) shows 8 season-card-* in seasons-grid; clicking season-card-1 → /tmdb/tv/1399/season/1 with 10 episode-row-* and ep-watch-1 modal title 'Game of Thrones — L'hiver vient' subtitle 'Saison 1 • Épisode 1' iframe src ww-tv-1399-s1-e1; /tmdb/anime/30984 (Bleach) renders tmdb-tv-detail with 'Animé' badge; /animes browse has tmdb-browse-anime; /series TmdbCard shows 'Voir les épisodes' button (not direct watch); Home MediaCard hrefs all use /tmdb/movie/{id} or /tmdb/tv/{id} (NOT /title/{mongo}); Watchlist auto-create endpoint verified backend-side: idempotent (no duplicate on repeat POST), creates catalog if missing, legacy {media_id} flow still works.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MediaActionModal (movie detail)", "issue": "support-unlocked strip did NOT render on /tmdb/movie/550 detail-watch-btn even though unlock had persisted from previous /films card (iframe DID load correctly and localStorage was set). On the /films card itself the strip rendered fine. Possibly MovieDetailPage passes `initialUnlocked` differently than TmdbCard does, OR strip is hidden when iframe is already shown. Spec says 'support-unlocked strip is already shown'.", "selector": "[data-testid='support-unlocked']", "priority": "LOW"},
+      {"component": "EpisodeSelector season-select", "issue": "Carry-over from iter 2/3: React hydration warning '<span> cannot be a child of <option>' still emits on TV detail page. Cosmetic.", "selector": "[data-testid='season-select']", "priority": "LOW"},
+      {"component": "TmdbDetailMoviePage detail-trailers", "issue": "Only 1 trailer iframe rendered for Fight Club (TMDB fr-FR videos endpoint returns only YouTube trailers — may legitimately be just 1). Spec text 'trailers (detail-trailers iframes)' implies plural — verify maxCount cap or fall back to en-US if fr-FR returns <2.", "selector": "[data-testid='detail-trailers']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter4_tmdb_watchlist.py",
+    "/app/backend/tests/test_iter3_account_admin.py",
+    "/app/backend/tests/test_iter2_live_season.py",
+    "/app/backend/tests/test_monflix_api.py",
+    "/app/test_reports/pytest/iter4_results.xml"
+  ],
+  "action_items": [
+    "Investigate why MediaActionModal opened from TmdbDetailMoviePage hides the support-unlocked strip even when localStorage 'monflix_support_unlock_until' is still valid (functional impact: zero — iframe loads — but spec expects strip).",
+    "(Carry-over iter2/3) Fix EpisodeSelector season-select hydration warning by removing <span> JSX child inside <option> (build a plain string instead).",
+    "(Carry-over iter3) Add missing testids: account-hero, ma-liste, admin-catalog wrapper, account-settings wrapper.",
+    "Consider TMDB videos fallback to en-US if fr-FR returns 0/1 trailers for better trailer coverage on detail page."
+  ],
+  "critical_code_review_comments": [
+    "server.py /api/watchlist POST: auto-creates catalog row from TMDB payload but does not refetch full TMDB metadata (poster, genres, vote) — relies entirely on whatever the frontend sends. If frontend passes empty fields, catalog row will be incomplete. Consider server-side TMDB enrichment if tmdb_id provided.",
+    "server.py /api/tmdb/anime/list uses with_genres=16 + with_origin_country=JP — solid heuristic but will miss some legit anime (e.g. Korean/Chinese animation marketed as anime). Acceptable for v1.",
+    "server.py @app.on_event still deprecated (carry-over): should migrate to FastAPI lifespan handler.",
+    "server.py CORS allow_origins=['*'] + allow_credentials=False — fine for Bearer flow, but auth still sets httpOnly cookies (effectively dead code). Either remove cookie code or switch to credentials mode with explicit origins.",
+    "TmdbBrowsePage: 1145729 résultats — TMDB caps results to 500 pages, but the visible total counter is correct. UX: clicking pag-last jumps to page 500 (TMDB hard cap) silently — could add tooltip 'TMDB limite à 500 pages'.",
+    "MediaActionModal: 'body overflow locked' confirmed via inspector — good. No portal used (renders into App tree) — acceptable.",
+    "No rate-limit / brute-force lockout on /api/auth/login (carry-over).",
+    "TMDB API key visible only server-side via proxy — good."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter4_tmdb_watchlist.py"],
+  "success_rate": {"backend": "100% (11/11 new + 58/58 carry-over = 69/69)", "frontend": "~95% — all spec flows pass; only minor 'support-unlocked strip not shown on detail page' UI quirk + carry-over testids/hydration warning"},
+  "test_credentials": "admin@monflix.com / MonflixAdmin2026! — verified working. Throwaway user created via motor with bcrypt hash, cleaned up after.",
+  "seed_data_creation": "Throwaway user (TEST_iter4_<uuid>) created and deleted per test module. Catalog rows for tmdb=550 (Fight Club) and tmdb=1399 (GoT) auto-created by /api/watchlist POST during tests, cleaned by fixture teardown (delete catalog where tmdb_id in [550,1399] AND video_url=None to avoid touching seed-curated rows).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 4 fully verified. Backend suite is now 69 tests across 4 files (test_monflix_api.py 27 + test_iter2_live_season.py 10 + test_iter3_account_admin.py 21 + test_iter4_tmdb_watchlist.py 11). Run: `cd /app && set -a && source backend/.env && set +a && python -m pytest backend/tests/ -v`. Frontend SupportGate localStorage key 'monflix_support_unlock_until' (epoch ms, 6h TTL). Affiliate URL: https://www.effectivecpmnetwork.com/be5g01549?key=6e1af5602b6e696c58c911d1f5cbfcc6 — opened via window.open NOT href. wwembed iframe src patterns: ww-movie-{id} (streaming/download), ww-tv-{id}-s{n}-e{n} (tv episode). MediaCard now routes via /tmdb/movie/{tmdb_id} not /title/{mongo_id} when tmdb_id present. Routes: /films /series /animes use TmdbBrowsePage; /tmdb/movie/:id /tmdb/tv/:id /tmdb/tv/:id/season/:n /tmdb/anime/:id are detail pages. Test users must be created via motor (Turnstile blocks /register).",
+  "rca of the issue": "No backend bugs. The single minor frontend quirk: support-unlocked strip not rendered on TmdbDetailMoviePage modal even when unlock is persisted (verified via localStorage check). Probable cause: TmdbDetailMoviePage doesn't pass the same `unlocked` prop pattern to MediaActionModal as TmdbCard does, OR the modal hides the strip when iframe is shown to maximize player area. Reproduction: 1) clear localStorage 'monflix_support_unlock_until' 2) /films → click any tmdb-card-watch-X → click support-unlock-btn → strip visible 3) close modal 4) navigate /tmdb/movie/550 → click detail-watch-btn → iframe loads correctly BUT [data-testid='support-unlocked'] is missing. Mitigation: ensure MediaActionModal always renders support-unlocked strip when unlock localStorage is valid, regardless of modal source."
+}

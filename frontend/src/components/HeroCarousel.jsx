@@ -28,6 +28,11 @@ export default function HeroCarousel({ items }) {
     <div className="hero" data-testid="hero-carousel">
       {items.map((it, i) => {
         const bg = it.backdrop_path ? tmdbImg(it.backdrop_path, "w1280") : null;
+        const tmdbLink = it.tmdb_id
+          ? (it.media_type === "tv" || it.media_type === "anime")
+            ? `/tmdb/tv/${it.tmdb_id}`
+            : `/tmdb/movie/${it.tmdb_id}`
+          : `/title/${it.id}`;
         return (
           <div key={it.id} className={`hero-slide ${i === idx ? "active" : ""}`}>
             <div className="hero-bg" style={{ backgroundImage: bg ? `url(${bg})` : "linear-gradient(135deg, #1a0f1a, #251828)" }} />
@@ -46,10 +51,10 @@ export default function HeroCarousel({ items }) {
               </div>
               <p className="hero-desc">{it.overview || "Découvrez ce contenu sur MONFLIX."}</p>
               <div className="hero-actions">
-                <button className="btn-play" onClick={() => navigate(`/watch/${it.id}`)} data-testid={`hero-play-${it.id}`}>
-                  <Play size={16} fill="currentColor" /> Regarder
+                <button className="btn-play" onClick={() => navigate(tmdbLink)} data-testid={`hero-play-${it.id}`}>
+                  <Play size={16} fill="currentColor" /> Voir la fiche
                 </button>
-                <button className="btn-info" onClick={() => navigate(`/title/${it.id}`)} data-testid={`hero-info-${it.id}`}>
+                <button className="btn-info" onClick={() => navigate(tmdbLink)} data-testid={`hero-info-${it.id}`}>
                   <Info size={16} /> Plus d&apos;infos
                 </button>
               </div>

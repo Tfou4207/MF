@@ -167,7 +167,19 @@ class MediaIn(BaseModel):
     is_featured: bool = False
 
 class WatchlistIn(BaseModel):
-    media_id: str
+    media_id: Optional[str] = None
+    # OR auto-create from TMDB info
+    tmdb_id: Optional[int] = None
+    media_type: Optional[str] = None
+    title: Optional[str] = None
+    original_title: Optional[str] = None
+    overview: Optional[str] = None
+    poster_path: Optional[str] = None
+    backdrop_path: Optional[str] = None
+    release_date: Optional[str] = None
+    vote_average: Optional[float] = None
+    genres: List[str] = []
+    runtime: Optional[int] = None
 
 class RequestIn(BaseModel):
     title: str
@@ -308,6 +320,24 @@ async def tmdb_discover(type: str = "movie", genre: Optional[str] = None, page: 
     if genre:
         params["with_genres"] = genre
     return await tmdb_get(f"/discover/{type}", params)
+
+@api.get("/tmdb/anime/list")
+async def tmdb_anime_list(page: int = 1, sort: str = "popularity.desc"):
+    """Animation genre + Japanese origin = anime."""
+    return await tmdb_get("/discover/tv", {
+        "with_genres": 16,
+        "with_origin_country": "JP",
+        "sort_by": sort,
+        "page": page,
+        "include_adult": "false",
+    })
+
+@api.get("/tmdb/now_playing")
+async def tmdb_now_playing(type: str = "movie", page: int = 1):
+    """now_playing for movies, on_the_air for tv."""
+    if type == "tv":
+        return await tmdb_get("/tv/on_the_air", {"page": page})
+    return await tmdb_get("/movie/now_playing", {"page": page})
 
 # ─────── LIVEWATCH PROXY (Live TV) ───────
 LIVEWATCH_BASE = "https://livewatch.top/api/v1/public"
@@ -479,16 +509,47 @@ async def get_watchlist(user: dict = Depends(get_current_user)):
 
 @api.post("/watchlist")
 async def add_watchlist(payload: WatchlistIn, user: dict = Depends(get_current_user)):
+    media_id = payload.media_id
+    # If no media_id given but tmdb info, auto-create/find catalog entry
+    if not media_id and payload.tmdb_id and payload.media_type and payload.title:
+        if payload.media_type not in ("movie", "tv", "anime"):
+            raise HTTPException(status_code=400, detail="media_type invalide")
+        existing = await db.catalog.find_one({"tmdb_id": payload.tmdb_id, "media_type": payload.media_type})
+        if existing:
+            media_id = str(existing["_id"])
+        else:
+            doc = {
+                "tmdb_id": payload.tmdb_id,
+                "media_type": payload.media_type,
+                "title": payload.title,
+                "original_title": payload.original_title,
+                "overview": payload.overview,
+                "poster_path": payload.poster_path,
+                "backdrop_path": payload.backdrop_path,
+                "release_date": payload.release_date,
+                "vote_average": payload.vote_average,
+                "genres": payload.genres or [],
+                "runtime": payload.runtime,
+                "is_featured": False,
+                "created_at": datetime.now(timezone.utc),
+                "views": 0,
+            }
+            res = await db.catalog.insert_one(doc)
+            media_id = str(res.inserted_id)
+
+    if not media_id:
+        raise HTTPException(status_code=400, detail="media_id ou tmdb_id requis")
+
     try:
-        ObjectId(payload.media_id)
+        ObjectId(media_id)
     except Exception:
         raise HTTPException(status_code=400, detail="ID invalide")
     await db.watchlist.update_one(
-        {"user_id": user["_id"], "media_id": payload.media_id},
-        {"$setOnInsert": {"user_id": user["_id"], "media_id": payload.media_id, "added_at": datetime.now(timezone.utc)}},
+        {"user_id": user["_id"], "media_id": media_id},
+        {"$setOnInsert": {"user_id": user["_id"], "media_id": media_id, "added_at": datetime.now(timezone.utc)}},
         upsert=True,
     )
-    return {"ok": True}
+    return {"ok": True, "media_id": media_id}
 
 @api.delete("/watchlist/{media_id}")
 async def remove_watchlist(media_id: str, user: dict = Depends(get_current_user)):

@@ -1877,3 +1877,277 @@ button { font-family: inherit; cursor: pointer; }
   .account-username { font-size: 1.8rem; }
   .detail-tv-section { padding: 32px 18px 0; }
 }
+
+/* ════════════════════════════════════════════
+   TMDB Browse / Cards quick actions / Pagination
+   ════════════════════════════════════════════ */
+.browse-filters {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 18px;
+}
+.card-quick-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.card-quick-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: white;
+  border: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .3px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all .25s;
+  box-shadow: 0 3px 12px rgba(230,57,70,.22);
+}
+.card-quick-btn:hover { transform: translateY(-1px); box-shadow: 0 5px 16px rgba(230,57,70,.35); }
+.card-quick-btn-alt {
+  background: rgba(255,255,255,0.05);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+.card-quick-btn-alt:hover {
+  background: rgba(255,255,255,0.12);
+  border-color: rgba(230,57,70,0.4);
+}
+.card-quick-btn-full {
+  flex: 1 1 100%;
+  text-decoration: none;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 32px 0 8px;
+}
+.pag-btn, .pag-num {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: .82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all .2s;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pag-btn:hover:not(:disabled), .pag-num:hover { border-color: rgba(230,57,70,0.4); color: var(--text); background: rgba(230,57,70,0.06); }
+.pag-btn:disabled { opacity: .35; cursor: not-allowed; }
+.pag-num { min-width: 38px; justify-content: center; }
+.pag-num.active {
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border-color: transparent;
+  color: white;
+  box-shadow: 0 4px 14px var(--glow);
+}
+.pag-ellipsis { color: var(--muted); padding: 0 4px; }
+.pag-info {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: .78rem;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+/* ════════════════════════════════════════════
+   TMDB Detail Pages
+   ════════════════════════════════════════════ */
+.cast-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 14px;
+}
+.cast-card {
+  text-align: center;
+}
+.cast-avatar {
+  width: 90px;
+  height: 90px;
+  border-radius: 50%;
+  margin: 0 auto 10px;
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--border);
+  transition: transform .25s;
+}
+.cast-card:hover .cast-avatar { transform: scale(1.05); border-color: rgba(230,57,70,0.4); }
+.cast-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.cast-name { font-size: .85rem; font-weight: 600; color: var(--text); margin-bottom: 2px; }
+.cast-role { font-size: .72rem; color: var(--muted); }
+
+.trailers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 18px;
+}
+.trailer-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.trailer-card iframe {
+  width: 100%;
+  aspect-ratio: 16/9;
+  border: 0;
+  display: block;
+}
+.trailer-name {
+  padding: 12px 14px;
+  font-size: .85rem;
+  font-weight: 500;
+}
+
+.seasons-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 18px;
+}
+.season-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  text-decoration: none;
+  color: inherit;
+  transition: all .3s;
+  display: flex;
+  flex-direction: column;
+}
+.season-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(230,57,70,0.45);
+  box-shadow: 0 14px 38px rgba(230,57,70,0.18);
+}
+.season-poster {
+  position: relative;
+  aspect-ratio: 2/3;
+  background: #1a1a2a;
+  overflow: hidden;
+}
+.season-poster img {
+  width: 100%; height: 100%; object-fit: cover;
+  transition: transform .4s;
+}
+.season-card:hover .season-poster img { transform: scale(1.05); }
+.season-num {
+  position: absolute;
+  top: 10px; left: 10px;
+  background: var(--accent);
+  color: white;
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 1rem;
+  letter-spacing: 2px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px var(--glow);
+}
+.season-body { padding: 14px 16px; }
+.season-name { font-weight: 600; font-size: 1rem; margin-bottom: 4px; }
+.season-meta { color: var(--muted); font-size: .78rem; margin-bottom: 8px; }
+.season-overview {
+  color: var(--muted);
+  font-size: .78rem;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.episodes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.episode-row {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 22px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  transition: all .25s;
+}
+.episode-row:hover { border-color: rgba(230,57,70,0.35); transform: translateY(-2px); box-shadow: 0 12px 32px rgba(0,0,0,0.4); }
+.episode-thumb {
+  position: relative;
+  aspect-ratio: 16/9;
+  background: #1a1a2a;
+  overflow: hidden;
+}
+.episode-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.episode-num-overlay {
+  position: absolute;
+  top: 12px; left: 12px;
+  background: rgba(0,0,0,0.8);
+  backdrop-filter: blur(8px);
+  color: var(--accent);
+  font-family: 'Bebas Neue', sans-serif;
+  letter-spacing: 2px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(230,57,70,0.4);
+}
+.episode-body {
+  padding: 18px 22px 18px 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.episode-head { margin-bottom: 8px; }
+.episode-title {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 1.4rem;
+  letter-spacing: 1.5px;
+  margin-bottom: 6px;
+  color: var(--text);
+}
+.episode-meta {
+  display: flex;
+  gap: 14px;
+  color: var(--muted);
+  font-size: .78rem;
+  flex-wrap: wrap;
+}
+.episode-overview {
+  color: rgba(240,236,228,0.75);
+  font-size: .88rem;
+  line-height: 1.65;
+  margin: 10px 0 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.episode-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+@media (max-width: 900px) {
+  .episode-row { grid-template-columns: 1fr; }
+  .episode-thumb { aspect-ratio: 16/9; }
+  .episode-body { padding: 18px 18px; }
+  .seasons-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
+  .pagination { padding: 24px 0 4px; gap: 4px; }
+  .pag-btn { padding: 7px 10px; font-size: .76rem; }
+  .pag-info { width: 100%; text-align: center; margin: 6px 0 0; }
+}

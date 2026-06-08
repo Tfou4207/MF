@@ -9,7 +9,10 @@ import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
 
 import HomePage from "./pages/HomePage";
-import CatalogPage from "./pages/CatalogPage";
+import TmdbBrowsePage from "./pages/TmdbBrowsePage";
+import TmdbDetailMoviePage from "./pages/TmdbDetailMoviePage";
+import TmdbDetailTvPage from "./pages/TmdbDetailTvPage";
+import TmdbDetailSeasonPage from "./pages/TmdbDetailSeasonPage";
 import DetailPage from "./pages/DetailPage";
 import WatchPage from "./pages/WatchPage";
 import AccountPage from "./pages/AccountPage";
@@ -56,10 +59,14 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Layout><HomePage /></Layout>} />
-      <Route path="/films" element={<Layout><CatalogPage type="movie" eyebrow="● Bibliothèque" title="Films" /></Layout>} />
-      <Route path="/series" element={<Layout><CatalogPage type="tv" eyebrow="● Bibliothèque" title="Séries" /></Layout>} />
-      <Route path="/animes" element={<Layout><CatalogPage type="anime" eyebrow="● Bibliothèque" title="Animés" /></Layout>} />
+      <Route path="/films" element={<Layout><TmdbBrowsePage type="movie" eyebrow="● Bibliothèque TMDB" title="Films" /></Layout>} />
+      <Route path="/series" element={<Layout><TmdbBrowsePage type="tv" eyebrow="● Bibliothèque TMDB" title="Séries" /></Layout>} />
+      <Route path="/animes" element={<Layout><TmdbBrowsePage type="anime" eyebrow="● Bibliothèque TMDB" title="Animés" /></Layout>} />
       <Route path="/live" element={<Layout><LivePage /></Layout>} />
+      <Route path="/tmdb/movie/:id" element={<Layout><TmdbDetailMoviePage /></Layout>} />
+      <Route path="/tmdb/tv/:id" element={<Layout><TmdbDetailTvPage /></Layout>} />
+      <Route path="/tmdb/tv/:id/season/:seasonNum" element={<Layout><TmdbDetailSeasonPage /></Layout>} />
+      <Route path="/tmdb/anime/:id" element={<Layout><TmdbDetailTvPage asAnime /></Layout>} />
       <Route path="/title/:id" element={<Layout><DetailPage /></Layout>} />
       <Route path="/watch/:id" element={<WatchPage />} />
       <Route path="/login" element={<Layout><LoginPage /></Layout>} />

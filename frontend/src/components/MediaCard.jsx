@@ -9,8 +9,16 @@ export default function MediaCard({ item, onAdd }) {
   const year = item.release_date ? new Date(item.release_date).getFullYear() : "";
   const typeLabel = item.media_type === "tv" ? "Série" : item.media_type === "anime" ? "Animé" : "Film";
 
+  // If item has a TMDB id, link to the rich TMDB detail page;
+  // otherwise fall back to the internal catalog detail page.
+  const tmdbLink = item.tmdb_id
+    ? (item.media_type === "tv" || item.media_type === "anime")
+      ? `/tmdb/tv/${item.tmdb_id}`
+      : `/tmdb/movie/${item.tmdb_id}`
+    : `/title/${item.id}`;
+
   return (
-    <Link to={`/title/${item.id}`} className="card" data-testid={`card-${item.id}`}>
+    <Link to={tmdbLink} className="card" data-testid={`card-${item.id}`}>
       <div className="card-poster">
         {poster ? (
           <img src={poster} alt={item.title} loading="lazy" />
