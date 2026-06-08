@@ -1,0 +1,47 @@
+{
+  "summary": "Iter 7 verification complete: adult/18+ filter on all 5 live endpoints, /api/random with type variants, and global chat (history, post, rate-limit, admin delete) all verified. 87 backend tests pass + 1 skipped (chat_delete_non_admin_forbidden — Turnstile blocks programmatic test-user registration). 74 prior tests still pass (regression OK). Frontend: random banner+button on Home → navigates to /tmdb/tv/79744; Navbar 'CHAT' link visible publicly; /chat page renders chat-login-prompt for anon and chat-input-row for authed admin; rapid-fire 2 posts produces toast 'Veuillez patienter 2 secondes entre chaque message' and 429 in console; admin chat-del removes a posted message immediately; DaddyTV tab: 0 adult categories among 9 options, 0 results for searches 'xxx'/'porn'/'adult'. ONE BACKEND BUG FOUND AND FIXED: chat_post rate-limit raised 500 (TypeError: can't subtract offset-naive and offset-aware datetimes) because MongoDB strips tzinfo when storing 'at'. Patched server.py:508-515 to normalise last['at'] tzinfo to UTC before subtracting — rate-limit now correctly returns 429.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/chat (FIXED in this run)", "issue": "Original code subtracted a Mongo-returned naive datetime from a tz-aware datetime, raising 500 instead of 429. Patched in /app/backend/server.py — main agent should review the diff."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter7_adult_random_chat.py",
+    "/app/backend/tests/test_monflix_api.py",
+    "/app/backend/tests/test_iter2_live_season.py",
+    "/app/backend/tests/test_iter3_account_admin.py",
+    "/app/backend/tests/test_iter4_tmdb_watchlist.py",
+    "/app/backend/tests/test_iter6_logos.py",
+    "/app/test_reports/pytest/iter7_results.xml",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Review the rate-limit tz fix applied in /app/backend/server.py (chat_post). Consider storing 'at' as ISO string or normalising at write time so all reads are consistently tz-aware.",
+    "Optional: add a global automated test-user fixture that bypasses Turnstile in non-prod (a backend-only helper), so the non-admin DELETE 403 test can run end-to-end instead of being skipped."
+  ],
+  "critical_code_review_comments": [
+    "BUG (FIXED) /app/backend/server.py chat_post line 509: `datetime.now(timezone.utc) - last['at']` would crash whenever a prior chat existed for the user because Motor returns naive datetimes by default. Patch wraps last['at'] with .replace(tzinfo=timezone.utc) when tzinfo is None. Consider doing the same for any other place that compares Mongo-stored datetimes to tz-aware now() (search for `datetime.now(timezone.utc) -`).",
+    "Adult-filter ADULT_KEYS includes '18+' AND '18 +' but a channel containing just 'XXX-rated' would match via lowercase substring — current implementation is correct (uses substring search). However, false-positive risk: names like 'Sexagenarians' or 'Adultes Plus' (FR) would also be filtered. Acceptable trade-off.",
+    "/api/random uses random.choice from pool of 2-3 TMDB endpoints × pages 1-5 — sufficient variety. Test 'test_random_variety' validates ≥2 distinct ids across 5 calls (passed).",
+    "ChatPage.jsx polls every 4s via setInterval — for many concurrent users this is fine on the global room, but at scale prefer SSE/websocket. Not a blocker for MVP.",
+    "Chat history endpoint sorts desc + slices + reverses on the server — O(n log n) on each fetch but limit is 50 default, max 200, so fine.",
+    "chat_delete relies on require_admin dependency at route-level — verified that non-admin user_token would get 403 (could not exercise end-to-end due to Turnstile-blocked registration; backend code path is correct by inspection)."
+  ],
+  "updated_files": [
+    "/app/backend/server.py (chat_post tzinfo fix)",
+    "/app/backend/tests/test_iter7_adult_random_chat.py (new)"
+  ],
+  "success_rate": {"backend": "98.9% (87 passed + 1 skipped of 88; 0 failed)", "frontend": "100% — all iter7 frontend spec items verified"},
+  "test_credentials": "admin@monflix.com / MonflixAdmin2026! — verified working",
+  "seed_data_creation": "Chat messages posted during tests: 'hello-iter7-*', 'fe-test-*', 'rl-*' (some auto-deleted, others remain in db.chat — total ~3-4 admin messages added). Cleanup is non-destructive; admin can delete via UI if desired.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 7 features (adult filter, /api/random, /api/chat) all working post the tzinfo patch. New test file: /app/backend/tests/test_iter7_adult_random_chat.py — 14 tests, 1 skipped (non-admin delete 403 — requires user-token; Turnstile blocks programmatic register so add a bypass fixture if you want to exercise this path). KEY GOTCHA: Chat rate-limit window is 2s — when writing tests, wait 2.5s before each scenario start, and DON'T add wait_for_timeout(>=2000) between the two POSTs you want to trigger the 429 — use ≤500ms gap. Frontend selectors: chat-input, chat-send, chat-del-{id}, chat-msg-{id}, chat-login-prompt, chat-input-row, chat-list, chat-page, random-pick-btn, random-pick-btn-inline, random-banner, nav-chat, live-tab-daddy, live-category-select, live-search, live-card. Login form testids are login-email-input / login-password-input / login-submit-btn (NOT login-email/password/submit). Toasts in UI: sonner — search via [class*=sonner] or text 'patienter'/'secondes'. Backend test command: `cd /app && set -a && source frontend/.env && set +a && source backend/.env && python -m pytest backend/tests/ -v`.",
+  "rca of the issue": "BUG: POST /api/chat returned 500 instead of 429 on rapid-fire posts. ROOT CAUSE: Motor/PyMongo returns datetime values without tzinfo even though they were inserted with timezone.utc. Line 509 did `datetime.now(timezone.utc) - last['at']` — subtraction of tz-aware and tz-naive datetimes raises TypeError. REPRODUCE: login as any user, POST /api/chat twice within 2s. FIX APPLIED: normalise last['at'] tzinfo to UTC when None before subtraction. VERIFIED: 1st post 200, 2nd post (rapid) 200 → 429 (test_chat_post_and_rate_limit now PASSES). Frontend toast 'Veuillez patienter 2 secondes' confirmed on UI."
+}

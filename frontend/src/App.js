@@ -17,6 +17,7 @@ import WatchPage from "./pages/WatchPage";
 import AccountPage from "./pages/AccountPage";
 import AdminPage from "./pages/AdminPage";
 import LivePage from "./pages/LivePage";
+import ChatPage from "./pages/ChatPage";
 import { LoginPage, RegisterPage } from "./pages/AuthPages";
 
 function CinematicIntro() {
@@ -61,6 +62,7 @@ function AppRoutes() {
       <Route path="/series" element={<Layout><TmdbBrowsePage type="tv" eyebrow="● Bibliothèque TMDB" title="Séries" /></Layout>} />
       <Route path="/animes" element={<Layout><TmdbBrowsePage type="anime" eyebrow="● Bibliothèque TMDB" title="Animés" /></Layout>} />
       <Route path="/live" element={<Layout><LivePage /></Layout>} />
+      <Route path="/chat" element={<Layout><ChatPage /></Layout>} />
       <Route path="/tmdb/movie/:id" element={<Layout><TmdbDetailMoviePage /></Layout>} />
       <Route path="/tmdb/tv/:id" element={<Layout><TmdbDetailTvPage /></Layout>} />
       <Route path="/tmdb/tv/:id/season/:seasonNum" element={<Layout><TmdbDetailSeasonPage /></Layout>} />

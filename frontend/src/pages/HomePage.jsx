@@ -4,6 +4,7 @@ import { useAuth } from "../lib/auth";
 import { useToast } from "../lib/toast";
 import HeroCarousel from "../components/HeroCarousel";
 import MediaCard from "../components/MediaCard";
+import RandomPickButton from "../components/RandomPickButton";
 import { Link } from "react-router-dom";
 import { ArrowRight, Send } from "lucide-react";
 
@@ -149,6 +150,13 @@ export default function HomePage() {
       <HeroCarousel items={featured} />
       <Section title="Tendances" eyebrow="01 — Top semaine" items={sections.trending} />
       <Section title="Films récents" eyebrow="02 — Films" items={sections.movies_recent} link="/films" />
+
+      <div className="random-banner" data-testid="random-banner">
+        <h2>Vous ne savez pas <span>quoi regarder</span> ?</h2>
+        <p>Laissez le hasard décider — un film ou une série au hasard parmi des milliers.</p>
+        <RandomPickButton />
+      </div>
+
       <Section title="Séries récentes" eyebrow="03 — Séries" items={sections.tv_recent} link="/series" />
       <Section title="Animés récents" eyebrow="04 — Animation" items={sections.anime_recent} link="/animes" />
       <Section title="Mieux notés" eyebrow="05 — Top notes" items={sections.top_rated} />

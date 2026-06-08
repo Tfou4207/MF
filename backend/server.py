@@ -414,6 +414,28 @@ async def livewatch_get(key: str) -> dict:
             r = await c.get(f"{LIVEWATCH_BASE}{path}", headers={"User-Agent": "Monflix/1.0"})
             r.raise_for_status()
             data = r.json()
+        # Filter adult / 18+ content
+        ADULT_KEYS = ("xxx", "adult", "18+", "18 +", "porn", "erotic", "sex")
+        def is_adult(text: Optional[str]) -> bool:
+            if not text: return False
+            t = str(text).lower()
+            return any(k in t for k in ADULT_KEYS)
+
+        if isinstance(data, dict):
+            if isinstance(data.get("channels"), list):
+                data["channels"] = [
+                    c for c in data["channels"]
+                    if not is_adult(c.get("category"))
+                    and not any(is_adult(x) for x in (c.get("categories") or []))
+                    and not is_adult(c.get("name"))
+                ]
+                data["total"] = len(data["channels"])
+            if isinstance(data.get("categories"), list):
+                data["categories"] = [c for c in data["categories"] if not is_adult(c)]
+            if isinstance(data.get("events"), list):
+                data["events"] = [e for e in data["events"] if not is_adult(e.get("sport")) and not is_adult(e.get("title"))]
+            if isinstance(data.get("matches"), list):
+                data["matches"] = [m for m in data["matches"] if not is_adult(m.get("league")) and not is_adult(m.get("title"))]
         _livewatch_cache[key] = {"at": now, "data": data}
         return data
     except httpx.HTTPError as e:
@@ -423,6 +445,93 @@ async def livewatch_get(key: str) -> dict:
 @api.get("/live/{section}")
 async def get_live(section: str):
     return await livewatch_get(section)
+
+# ─────── RANDOM PICK (TMDB) ───────
+import random as _random
+
+@api.get("/random")
+async def random_pick(type: Optional[str] = None):
+    """Returns a random TMDB item from trending pool. type: 'movie' | 'tv' | None (any)."""
+    pool_paths = []
+    if type == "movie":
+        pool_paths = ["/trending/movie/week", "/movie/popular"]
+    elif type == "tv":
+        pool_paths = ["/trending/tv/week", "/tv/popular"]
+    else:
+        pool_paths = ["/trending/all/week", "/movie/popular", "/tv/popular"]
+    path = _random.choice(pool_paths)
+    page = _random.randint(1, 5)
+    data = await tmdb_get(path, {"page": page})
+    results = data.get("results") or []
+    if not results:
+        raise HTTPException(status_code=404, detail="Aucun résultat")
+    pick = _random.choice(results)
+    mt = pick.get("media_type") or ("movie" if pick.get("title") else "tv")
+    return {
+        "id": pick.get("id"),
+        "media_type": mt,
+        "title": pick.get("title") or pick.get("name"),
+        "overview": pick.get("overview"),
+        "poster_path": pick.get("poster_path"),
+        "backdrop_path": pick.get("backdrop_path"),
+        "vote_average": pick.get("vote_average"),
+        "release_date": pick.get("release_date") or pick.get("first_air_date"),
+        "link": f"/tmdb/{mt}/{pick.get('id')}",
+    }
+
+# ─────── CHAT GLOBAL ROOM ───────
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+
+@api.get("/chat")
+async def chat_history(limit: int = 50):
+    cur = db.chat.find({}).sort("at", -1).limit(min(limit, 200))
+    items = []
+    async for m in cur:
+        items.append({
+            "id": str(m["_id"]),
+            "user_id": str(m.get("user_id")) if m.get("user_id") else None,
+            "username": m.get("username") or "Anonyme",
+            "avatar": m.get("avatar"),
+            "is_admin": bool(m.get("is_admin", False)),
+            "message": m.get("message"),
+            "at": m.get("at").isoformat() if m.get("at") else None,
+        })
+    return {"items": list(reversed(items))}
+
+@api.post("/chat")
+async def chat_post(payload: ChatIn, user: dict = Depends(get_current_user)):
+    msg = payload.message.strip()
+    if not msg:
+        raise HTTPException(status_code=400, detail="Message vide")
+    # Simple rate limit: max 1 msg / 2s per user
+    last = await db.chat.find_one({"user_id": user["_id"]}, sort=[("at", -1)])
+    if last and last.get("at"):
+        last_at = last["at"]
+        # Mongo strips tzinfo — normalise both sides to UTC-aware
+        if last_at.tzinfo is None:
+            last_at = last_at.replace(tzinfo=timezone.utc)
+        if (datetime.now(timezone.utc) - last_at).total_seconds() < 2:
+            raise HTTPException(status_code=429, detail="Veuillez patienter 2 secondes entre chaque message")
+    doc = {
+        "user_id": user["_id"],
+        "username": user.get("username"),
+        "avatar": user.get("avatar"),
+        "is_admin": bool(user.get("is_admin")),
+        "message": msg,
+        "at": datetime.now(timezone.utc),
+    }
+    await db.chat.insert_one(doc)
+    return {"ok": True}
+
+@api.delete("/chat/{msg_id}", dependencies=[Depends(require_admin)])
+async def chat_delete(msg_id: str):
+    try:
+        oid = ObjectId(msg_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="ID invalide")
+    await db.chat.delete_one({"_id": oid})
+    return {"ok": True}
 
 # ─────── CATALOG (Monflix internal library) ───────
 def media_to_dict(m: dict) -> dict:
