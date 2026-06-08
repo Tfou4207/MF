@@ -88,7 +88,13 @@ export default function TmdbDetailTvPage({ asAnime = false }) {
               <ArrowLeft size={14} /> Retour
             </button>
             <div className="hero-badge">{asAnime ? "Animé" : "Série"}</div>
-            <h1 className="detail-title">{data.name}</h1>
+            {data.logo_path ? (
+              <div className="detail-logo-wrap" data-testid="detail-logo">
+                <img src={tmdbImg(data.logo_path, "w500")} alt={data.name} className="detail-logo" />
+              </div>
+            ) : (
+              <h1 className="detail-title">{data.name}</h1>
+            )}
             {data.tagline && <div style={{ fontStyle: "italic", color: "var(--muted)", marginBottom: 12 }}>« {data.tagline} »</div>}
             <div className="detail-meta">
               {data.vote_average ? <span style={{ color: "var(--gold)", fontWeight: 600 }}><Star size={14} fill="currentColor" style={{ verticalAlign: "middle", marginRight: 4 }} />{data.vote_average.toFixed(1)}</span> : null}

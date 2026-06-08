@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Search, X, Play, Radio, Trophy, Globe2, Calendar, Activity } from "lucide-react";
 import api, { formatApiError } from "../lib/api";
 import SupportGate from "../components/SupportGate";
+import Pagination from "../components/Pagination";
+
+const PAGE_SIZE = 48;
 
 const TABS = [
   { key: "channels", label: "Chaînes TV", icon: Radio },
@@ -167,11 +170,14 @@ export default function LivePage() {
   const [q, setQ] = useState("");
   const [country, setCountry] = useState("");
   const [category, setCategory] = useState("");
-  const [playing, setPlaying] = useState(null); // {embed, title}
-  const [picker, setPicker] = useState(null); // {embeds, title}
+  const [page, setPage] = useState(1);
+  const [playing, setPlaying] = useState(null);
+  const [picker, setPicker] = useState(null);
 
-  // Reset filters on tab change
-  useEffect(() => { setQ(""); setCountry(""); setCategory(""); }, [tab]);
+  // Reset filters and page on tab change
+  useEffect(() => { setQ(""); setCountry(""); setCategory(""); setPage(1); }, [tab]);
+  // Reset page on filter change
+  useEffect(() => { setPage(1); }, [q, country, category]);
 
   useEffect(() => {
     if (data[tab]) return; // already loaded
@@ -215,6 +221,13 @@ export default function LivePage() {
 
   const countries = current?.countries || [];
   const categories = current?.categories || current?.sports || current?.leagues || [];
+
+  // Client-side pagination of filtered items
+  const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const pagedItems = useMemo(
+    () => items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [items, page]
+  );
 
   const playEmbeds = (embeds, title) => {
     if (!embeds || embeds.length === 0) return;
@@ -294,19 +307,25 @@ export default function LivePage() {
             {tab === "info" ? (
               <ProgrammeView data={current} />
             ) : (tab === "channels" || tab === "daddy") ? (
-              <div className="live-grid" data-testid="live-grid-channels">
-                {items.map((c) => (
-                  <ChannelCard key={c.id} ch={c} source={tab} onPlay={() => setPlaying({ embed: c.embed_url, title: c.name })} />
-                ))}
-                {items.length === 0 && <div className="empty-state"><h2>Aucun résultat</h2><p>Essayez un autre filtre.</p></div>}
-              </div>
+              <>
+                <div className="live-grid" data-testid="live-grid-channels">
+                  {pagedItems.map((c) => (
+                    <ChannelCard key={c.id} ch={c} source={tab} onPlay={() => setPlaying({ embed: c.embed_url, title: c.name })} />
+                  ))}
+                  {items.length === 0 && <div className="empty-state"><h2>Aucun résultat</h2><p>Essayez un autre filtre.</p></div>}
+                </div>
+                <Pagination page={page} totalPages={totalPages} onChange={(p) => { setPage(p); window.scrollTo({ top: 200, behavior: "smooth" }); }} />
+              </>
             ) : (
-              <div className="live-match-grid" data-testid="live-grid-matches">
-                {items.map((m) => (
-                  <MatchCard key={m.id} m={m} type={tab} onPlay={() => playEmbeds(m.embeds, m.title || `${m.home} vs ${m.away}`)} />
-                ))}
-                {items.length === 0 && <div className="empty-state"><h2>Aucun match</h2><p>Aucun événement ne correspond.</p></div>}
-              </div>
+              <>
+                <div className="live-match-grid" data-testid="live-grid-matches">
+                  {pagedItems.map((m) => (
+                    <MatchCard key={m.id} m={m} type={tab} onPlay={() => playEmbeds(m.embeds, m.title || `${m.home} vs ${m.away}`)} />
+                  ))}
+                  {items.length === 0 && <div className="empty-state"><h2>Aucun match</h2><p>Aucun événement ne correspond.</p></div>}
+                </div>
+                <Pagination page={page} totalPages={totalPages} onChange={(p) => { setPage(p); window.scrollTo({ top: 200, behavior: "smooth" }); }} />
+              </>
             )}
           </>
         )}

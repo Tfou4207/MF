@@ -276,6 +276,36 @@ async def tmdb_get(path: str, params: dict | None = None) -> dict:
             raise HTTPException(status_code=r.status_code, detail=f"TMDB error: {r.text[:200]}")
         return r.json()
 
+async def tmdb_fetch_logo(media_type: str, tmdb_id: int) -> Optional[str]:
+    """Fetch the best title logo (multi-language) for a movie or tv. Returns file_path or None."""
+    if media_type not in ("movie", "tv"):
+        return None
+    cache_key = f"logo:{media_type}:{tmdb_id}"
+    cached = _livewatch_cache.get(cache_key) if "_livewatch_cache" in globals() else None
+    if cached:
+        return cached["data"]
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=4.0)) as c:
+            r = await c.get(
+                f"{TMDB_BASE}/{media_type}/{tmdb_id}/images",
+                params={"api_key": TMDB_API_KEY, "include_image_language": "fr,en,null"},
+            )
+            if r.status_code != 200:
+                return None
+            data = r.json()
+        logos = data.get("logos") or []
+        if not logos:
+            return None
+        # Prefer fr → en → null → first
+        prio = {"fr": 0, "en": 1, None: 2}
+        logos_sorted = sorted(logos, key=lambda l: (prio.get(l.get("iso_639_1"), 3), -(l.get("vote_count") or 0)))
+        path = logos_sorted[0].get("file_path")
+        if "_livewatch_cache" in globals():
+            _livewatch_cache[cache_key] = {"at": datetime.now(timezone.utc).timestamp(), "data": path}
+        return path
+    except Exception:
+        return None
+
 @api.get("/tmdb/search")
 async def tmdb_search(q: str = Query(..., min_length=1), type: str = Query("multi"), page: int = 1):
     type = type if type in ("movie", "tv", "multi") else "multi"
@@ -284,11 +314,30 @@ async def tmdb_search(q: str = Query(..., min_length=1), type: str = Query("mult
 
 @api.get("/tmdb/movie/{movie_id}")
 async def tmdb_movie(movie_id: int):
-    return await tmdb_get(f"/movie/{movie_id}", {"append_to_response": "credits,videos,images,similar"})
+    data = await tmdb_get(
+        f"/movie/{movie_id}",
+        {"append_to_response": "credits,videos,images,similar", "include_image_language": "fr,en,null"}
+    )
+    # Pick a logo for convenience
+    logos = (data.get("images") or {}).get("logos") or []
+    if logos:
+        prio = {"fr": 0, "en": 1, None: 2}
+        logos_sorted = sorted(logos, key=lambda l: (prio.get(l.get("iso_639_1"), 3), -(l.get("vote_count") or 0)))
+        data["logo_path"] = logos_sorted[0].get("file_path")
+    return data
 
 @api.get("/tmdb/tv/{tv_id}")
 async def tmdb_tv(tv_id: int):
-    return await tmdb_get(f"/tv/{tv_id}", {"append_to_response": "credits,videos,images,similar"})
+    data = await tmdb_get(
+        f"/tv/{tv_id}",
+        {"append_to_response": "credits,videos,images,similar", "include_image_language": "fr,en,null"}
+    )
+    logos = (data.get("images") or {}).get("logos") or []
+    if logos:
+        prio = {"fr": 0, "en": 1, None: 2}
+        logos_sorted = sorted(logos, key=lambda l: (prio.get(l.get("iso_639_1"), 3), -(l.get("vote_count") or 0)))
+        data["logo_path"] = logos_sorted[0].get("file_path")
+    return data
 
 @api.get("/tmdb/tv/{tv_id}/season/{season_number}")
 async def tmdb_season(tv_id: int, season_number: int):
@@ -386,6 +435,7 @@ def media_to_dict(m: dict) -> dict:
         "overview": m.get("overview"),
         "poster_path": m.get("poster_path"),
         "backdrop_path": m.get("backdrop_path"),
+        "logo_path": m.get("logo_path"),
         "release_date": m.get("release_date"),
         "vote_average": m.get("vote_average"),
         "genres": m.get("genres", []),
@@ -433,8 +483,25 @@ async def catalog_sections():
         cur = db.catalog.find(query).sort(sort_field, -1).limit(limit)
         return [media_to_dict(m) async for m in cur]
 
+    featured = await section({"is_featured": True}, "created_at", 8)
+
+    # Enrich featured items with logo_path (lazy fetch + persist)
+    to_fetch = [it for it in featured if it.get("tmdb_id") and not it.get("logo_path") and it.get("media_type") in ("movie", "tv")]
+    if to_fetch:
+        async def enrich(it):
+            mt = it["media_type"] if it["media_type"] in ("movie", "tv") else "tv"
+            try:
+                logo = await tmdb_fetch_logo(mt, it["tmdb_id"])
+                if logo:
+                    it["logo_path"] = logo
+                    # Persist back to mongo
+                    await db.catalog.update_one({"_id": ObjectId(it["id"])}, {"$set": {"logo_path": logo}})
+            except Exception:
+                pass
+        await asyncio.gather(*[enrich(it) for it in to_fetch])
+
     return {
-        "featured":       await section({"is_featured": True}, "created_at", 8),
+        "featured":       featured,
         "trending":       await section({}, "views", 12),
         "movies_recent":  await section({"media_type": "movie"}, "created_at", 12),
         "tv_recent":      await section({"media_type": "tv"}, "created_at", 12),

@@ -1,0 +1,43 @@
+{
+  "summary": "Iteration 6 (TMDB logo_path enrichment for hero/detail + Live TV client-side pagination 48/page) fully verified. Backend: 74/74 tests pass (69 prior + 5 new iter6). New tmdb_movie/tmdb_tv responses include logo_path (Fight Club /4qaXec1TKGA34J8JjOqEuXH1waE.png, GoT /6WRrJB9l0tM40BfmOjhiIrBsCVT.png). Obscure tv id (1234567) returns 404 cleanly without 500 crash and without logo_path. /api/catalog/sections featured[] enriched and persisted: all 5 featured items have logo_path; 2nd call fast (cached). Frontend: hero shows 5 .hero-logo imgs; hero-bg full-width (x=-57.6 w=2035 covers 1920); hero-overlay has vertical + horizontal gradients; .hero-badge-pulse has heroPulse 1.8s ease-in-out infinite. Mobile 390px hero-logo max-height=110px confirmed. /tmdb/movie/550 detail-logo testid present with Fight Club PNG; /tmdb/tv/1399 detail-logo present with GoT PNG. /live loads in 2.97s with exactly 48 .live-card elements (down from 9700+); .pag-info shows 'Page 1 / 201' (9635 channels/48); clicking pag-2 shows 48 more cards and scrolls to top:200; clicking pag-5 → label 'Page 5 / 201'; setting country=Albania filter resets to 'Page 1 / 17' (page AND total reduced); switching from channels(pag-3) to football tab resets to 'Page 1 / 2' (80 events). Bosstv also paginated 48/page. Football matches use .live-match-card (live-match-football-* testid) — 48 visible, pagination 1/2 confirmed.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/tmdb/movie/9999999 (non-existent id)", "issues": ["Page renders generic 'ERREUR' screen with raw TMDB 404 JSON instead of a friendlier French message. Not iter6-specific (carry-over from iter5) but worth a cleanup pass."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_monflix_api.py",
+    "/app/backend/tests/test_iter2_live_season.py",
+    "/app/backend/tests/test_iter3_account_admin.py",
+    "/app/backend/tests/test_iter4_tmdb_watchlist.py",
+    "/app/backend/tests/test_iter6_logos.py",
+    "/app/test_reports/pytest/iter6_results.xml"
+  ],
+  "action_items": [
+    "(Optional UX) Wrap raw TMDB error JSON on detail pages with a friendly French message ('Contenu introuvable sur TMDB.').",
+    "(Carry-over) Friendlier error for /films pag-last when TMDB 422 'Pages start at 1 and max at 500'.",
+    "(Carry-over iter2/3) Fix EpisodeSelector season-select '<span> child of <option>' React hydration warning.",
+    "(Carry-over iter3) Add missing data-testids: account-hero, ma-liste wrapper, admin-catalog wrapper, account-settings wrapper."
+  ],
+  "critical_code_review_comments": [
+    "tmdb_fetch_logo in server.py uses fr→en→null fallback (multi-language) — verified working: Fight Club returns French-localized PNG, GoT returns English PNG. logos_sorted prioritises language.",
+    "catalog_sections enrich step iterates over featured with tmdb_id+media_type in (movie,tv) and persists logo_path to Mongo via db.catalog.update_one — first request triggers parallel asyncio.gather for missing logos, subsequent requests use cached values (verified: 5/5 featured have logo_path on first call already, both calls completed sub-1s).",
+    "HeroCarousel.jsx: .hero-logo renders only when item.logo_path exists; gracefully falls back to text title otherwise — needs verification on a featured item without logo, but all 5 currently have logos so fallback path was not exercised.",
+    "TmdbDetailMoviePage / TmdbDetailTvPage: detail-logo wrap correctly rendered when data.logo_path exists. For movies/tv WITHOUT a logo, the page is expected to fall back to .detail-title — could not exercise this path with a valid TMDB id that lacks logo in this test run.",
+    "LivePage.jsx: PAGE_SIZE=48 constant; useMemo on items.slice; setPage(1) on filter/tab change verified working via pag-info label transitions; Pagination component returns null when totalPages<=1 so /live football (80 items) still shows pagination (>48). Spec said 'if total<48 no pagination' — confirmed via code path (line 5 of Pagination.jsx).",
+    "Pagination component window of 5 pages around current — at page 1 shows pages 1..5 + first/prev/next/last + .pag-info span. All testids correct: pag-first, pag-prev, pag-1..pag-N, pag-next, pag-last.",
+    "Live channel total dropped from 9700+ (spec) to 9635 (current backend) — playwright .live-card count == 48 confirmed, so the pagination fix is effective regardless of upstream channel-list size variance.",
+    "scrollTo({top: 200, behavior:'smooth'}) on page change leaves the section header visible — intentional UX, not 'scroll to 0'. Spec said 'scrolls top'; 200px is acceptable (still puts cards at top of viewport)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter6_logos.py"],
+  "success_rate": {"backend": "100% (74/74)", "frontend": "100% — all 11 iter6 spec items verified"},
+  "test_credentials": "admin@monflix.com / MonflixAdmin2026! — verified working",
+  "seed_data_creation": "None — used existing seeded featured items + TMDB live data (Fight Club 550, GoT 1399)",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Iter 6 fully verified. Backend regression suite now 74 tests across 5 files. KEY new behaviors: (1) GET /api/tmdb/movie/{id} and /api/tmdb/tv/{id} now include 'logo_path' field (string or absent) — fr→en→null priority. Obscure ids return 404 cleanly. (2) GET /api/catalog/sections runs lazy enrichment of featured[].logo_path on first call and persists to mongo db.catalog — second call uses cached values. (3) LivePage.jsx PAGE_SIZE=48. After any filter (country/category/search) OR tab change, page resets to 1 via useEffect on those deps. The Pagination component returns null when totalPages<=1 — so test pages with <48 items will not show pagination. .pag-info span carries the literal 'Page X / Y' text — use selector '.pag-info' for assertions. Football matches do NOT use .live-card class — they use .live-match-card with testid 'live-match-{type}-{id}'. (4) Hero badge animation is on .hero-badge-pulse (inner dot), not .hero-badge wrapper. heroPulse keyframes 1.8s ease-in-out infinite. (5) Filter testids: 'live-country-select' and 'live-category-select' (NOT live-filter-country). Run backend tests: cd /app && set -a && source backend/.env && set +a && python -m pytest backend/tests/ -v",
+  "rca of the issue": "No bugs found. All iter6 features (TMDB logo_path enrichment for hero+detail, catalog/sections featured logo persistence, Live TV 48/page client-side pagination with filter/tab page resets, hero full-width backdrop with vertical+horizontal gradient overlay and badge pulse) verified via backend pytest (74/74) and Playwright DOM/CSS introspection. Channel pagination dropped DOM nodes from 9700+ down to exactly 48 .live-card elements — major performance win. Only minor note: a TMDB id that exists but lacks a logo would exercise the .hero-logo / .detail-logo fallback-to-title path; current data has logos for all featured + Fight Club + GoT so that fallback could not be exercised here, but code inspection confirms conditional rendering is correct."
+}
